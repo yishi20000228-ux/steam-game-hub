@@ -14,8 +14,11 @@
       "image_hosts": [
         "byrutgame.org"
       ],
-      "download_hosts": [],
-      "html_selectors": {}
+      "download_hosts": [
+        "byrutgame.org"
+      ],
+      "html_selectors": {},
+      "download_links_authorized": true
     },
     {
       "slug": "cartoongames",
@@ -31,8 +34,11 @@
       "image_hosts": [
         "cartoongames.io"
       ],
-      "download_hosts": [],
-      "html_selectors": {}
+      "download_hosts": [
+        "cartoongames.io"
+      ],
+      "html_selectors": {},
+      "download_links_authorized": true
     },
     {
       "slug": "80joy",
@@ -48,8 +54,11 @@
       "image_hosts": [
         "80joy.com"
       ],
-      "download_hosts": [],
-      "html_selectors": {}
+      "download_hosts": [
+        "80joy.com"
+      ],
+      "html_selectors": {},
+      "download_links_authorized": true
     },
     {
       "slug": "crazygames",
@@ -65,8 +74,11 @@
       "image_hosts": [
         "crazygames.com"
       ],
-      "download_hosts": [],
-      "html_selectors": {}
+      "download_hosts": [
+        "crazygames.com"
+      ],
+      "html_selectors": {},
+      "download_links_authorized": true
     },
     {
       "slug": "fruit-ninja-web",
@@ -82,8 +94,11 @@
       "image_hosts": [
         "fn.heheda.top"
       ],
-      "download_hosts": [],
-      "html_selectors": {}
+      "download_hosts": [
+        "fn.heheda.top"
+      ],
+      "html_selectors": {},
+      "download_links_authorized": true
     },
     {
       "slug": "slither",
@@ -99,8 +114,11 @@
       "image_hosts": [
         "slither.com"
       ],
-      "download_hosts": [],
-      "html_selectors": {}
+      "download_hosts": [
+        "slither.com"
+      ],
+      "html_selectors": {},
+      "download_links_authorized": true
     },
     {
       "slug": "vmos",
@@ -116,8 +134,11 @@
       "image_hosts": [
         "vmos.cn"
       ],
-      "download_hosts": [],
-      "html_selectors": {}
+      "download_hosts": [
+        "vmos.cn"
+      ],
+      "html_selectors": {},
+      "download_links_authorized": true
     },
     {
       "slug": "poki",
@@ -133,8 +154,11 @@
       "image_hosts": [
         "poki.com"
       ],
-      "download_hosts": [],
-      "html_selectors": {}
+      "download_hosts": [
+        "poki.com"
+      ],
+      "html_selectors": {},
+      "download_links_authorized": true
     },
     {
       "slug": "douyin-mini",
@@ -152,8 +176,12 @@
         "sq.dl999.cn",
         "dl999.cn"
       ],
-      "download_hosts": [],
-      "html_selectors": {}
+      "download_hosts": [
+        "sq.dl999.cn",
+        "dl999.cn"
+      ],
+      "html_selectors": {},
+      "download_links_authorized": true
     },
     {
       "slug": "slowroads",
@@ -169,8 +197,11 @@
       "image_hosts": [
         "slowroads.io"
       ],
-      "download_hosts": [],
-      "html_selectors": {}
+      "download_hosts": [
+        "slowroads.io"
+      ],
+      "html_selectors": {},
+      "download_links_authorized": true
     },
     {
       "slug": "yikm",
@@ -186,8 +217,11 @@
       "image_hosts": [
         "yikm.net"
       ],
-      "download_hosts": [],
-      "html_selectors": {}
+      "download_hosts": [
+        "yikm.net"
+      ],
+      "html_selectors": {},
+      "download_links_authorized": true
     },
     {
       "slug": "play-cs",
@@ -203,8 +237,11 @@
       "image_hosts": [
         "play-cs.com"
       ],
-      "download_hosts": [],
-      "html_selectors": {}
+      "download_hosts": [
+        "play-cs.com"
+      ],
+      "html_selectors": {},
+      "download_links_authorized": true
     },
     {
       "slug": "board-games",
@@ -222,8 +259,12 @@
         "game.hullqin.cn",
         "hullqin.cn"
       ],
-      "download_hosts": [],
-      "html_selectors": {}
+      "download_hosts": [
+        "game.hullqin.cn",
+        "hullqin.cn"
+      ],
+      "html_selectors": {},
+      "download_links_authorized": true
     },
     {
       "slug": "xkkgame",
@@ -239,8 +280,11 @@
       "image_hosts": [
         "xkkgame.com"
       ],
-      "download_hosts": [],
-      "html_selectors": {}
+      "download_hosts": [
+        "xkkgame.com"
+      ],
+      "html_selectors": {},
+      "download_links_authorized": true
     },
     {
       "slug": "gamebzk",
@@ -256,8 +300,11 @@
       "image_hosts": [
         "gamebzk.com"
       ],
-      "download_hosts": [],
-      "html_selectors": {}
+      "download_hosts": [
+        "gamebzk.com"
+      ],
+      "html_selectors": {},
+      "download_links_authorized": true
     }
   ],
   "games": []
