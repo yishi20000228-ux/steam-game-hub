@@ -4,5 +4,5 @@
 <main class="admin-wrap"><h2>导入授权目录数据</h2><p class="admin-help">此页面使用管理员令牌调用受保护 API。请勿把令牌分享给他人，也不要把令牌写入公开代码。单次最多导入 500 条游戏记录。下载记录只有在 <code>authorized: true</code> 且下载域名已加入来源白名单时才会保存。</p>
 <label for="admin-token">管理员令牌（ADMIN_TOKEN）</label><input id="admin-token" type="password" autocomplete="off" placeholder="粘贴 Cloudflare Secret 中配置的 ADMIN_TOKEN">
 <label for="import-json">JSON 数据</label><textarea id="import-json" spellcheck="false"></textarea>
-<p><button id="import-button" type="button">导入来源并立即采集</button> <button id="collect-button" type="button" style="background:#27364e">立即运行一次采集</button> <a href="/import-template.json" download>下载 JSON 模板</a></p><div id="admin-result" class="admin-result" hidden></div></main>
-<script src="/admin.js?v=20261205-2" defer></script></body></html>
+<p><button id="import-button" type="button">初始化数据库并导入来源</button> <button id="collect-button" type="button" style="background:#27364e">立即运行一次采集</button> <a href="/import-template.json" download>下载 JSON 模板</a></p><div id="admin-result" class="admin-result" hidden></div></main>
+<script src="/admin.js?v=20261205-3" defer></script></body></html>
