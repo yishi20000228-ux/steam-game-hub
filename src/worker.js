@@ -70,12 +70,14 @@ async function searchGames(request, env) {
   const q = cleanString(url.searchParams.get("q"), 100);
   const tag = cleanString(url.searchParams.get("tag"), 40);
   const type = cleanString(url.searchParams.get("type"), 10);
+  const sourceSlug = cleanString(url.searchParams.get("source"), 50).toLowerCase();
   const page = Math.max(1, Math.min(1000, Number(url.searchParams.get("page")) || 1));
   const limit = Math.max(1, Math.min(40, Number(url.searchParams.get("limit")) || 24));
   const offset = (page - 1) * limit;
   const where = ["g.status = 'published'"];
   const binds = [];
   if (ALLOWED_GAME_TYPES.has(type)) { where.push("g.game_type = ?"); binds.push(type); }
+  if (sourceSlug) { where.push("EXISTS (SELECT 1 FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND s.slug=?)"); binds.push(sourceSlug); }
   if (tag) {
     where.push("EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id = gt.tag_id WHERE gt.game_id = g.id AND lower(t.name) = lower(?))");
     binds.push(tag);
