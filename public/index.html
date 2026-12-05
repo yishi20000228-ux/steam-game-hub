@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101321">
+  <meta name="description" content="搜索多个游戏资源站，统一查看游戏信息、标签和授权下载入口。">
+  <title>STEAM GAME HUB · 游戏资源聚合搜索</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-shade"></div>
+    <div class="hero-inner">
+      <div class="eyebrow">ONE SEARCH · MANY GAME SITES</div>
+      <h1>热门游戏聚合搜索</h1>
+      <p class="hero-subtitle">搜索多个游戏来源，统一查找游戏信息、标签与授权资源</p>
+      <form class="search-bar" id="search-form">
+        <label class="select-wrap" for="type-select">
+          <select id="type-select" aria-label="游戏类型">
+            <option value="all">全部分类</option>
+            <option value="pc">PC 游戏</option>
+            <option value="online">在线游玩</option>
+            <option value="retro">怀旧游戏</option>
+          </select>
+        </label>
+        <span class="search-symbol" aria-hidden="true">⌕</span>
+        <input id="search-input" type="search" placeholder="输入游戏名称 / 英文名 / 标签 / 简介" autocomplete="off">
+        <button class="search-submit" type="submit" aria-label="搜索">⌕</button>
+      </form>
+      <nav class="tag-row" id="tag-row" aria-label="常用标签"></nav>
+      <div class="hero-tools">
+        <span class="small-status" id="api-status">正在连接搜索数据库…</span>
+        <button id="adblock-toggle" class="ad-toggle" type="button">广告拦截：开启</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-content">
+    <section class="results-head">
+      <div>
+        <div class="section-kicker">GAME DISCOVERY</div>
+        <h2 id="results-title">精选游戏</h2>
+        <p id="results-description">从已接入的数据源检索游戏。下载地址只对已标记授权的资源开放。</p>
+      </div>
+      <div class="result-count" id="result-count">0 款游戏</div>
+    </section>
+    <section class="game-grid" id="game-grid" aria-live="polite">
+      <div class="state-card">正在连接数据库…</div>
+    </section>
+    <div class="pagination" id="pagination" hidden>
+      <button id="prev-page" type="button">上一页</button>
+      <span id="page-label">第 1 页</span>
+      <button id="next-page" type="button">下一页</button>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <strong>STEAM GAME HUB</strong>
+    <span>仅展示经过授权的数据与下载入口。第三方游戏和服务由其各自运营方提供。</span>
+    <a href="/admin.html">数据管理</a>
+  </footer>
+
+  <dialog id="play-dialog" class="play-dialog">
+    <div class="dialog-head"><strong id="play-title">在线游玩</strong><button id="close-play" type="button" aria-label="关闭">×</button></div>
+    <iframe id="play-frame" title="在线游戏" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen; gamepad; autoplay" sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms allow-popups"></iframe>
+    <p class="dialog-note">仅对来源明确允许嵌入的游戏启用内嵌模式。</p>
+  </dialog>
+
+  <script src="/adblock.js" defer></script>
+  <script src="/app.js" defer></script>
+</body>
+</html>

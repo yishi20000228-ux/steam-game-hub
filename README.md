@@ -1,9 +1,236 @@
-# STEAM GAME HUB
+# STEAM GAME HUB 3.0
 
-静态游戏聚合搜索站，适用于 GitHub + Cloudflare Pages。
+面向已获授权的资源站的游戏垂直搜索引擎。此版本将原来的静态示例卡片升级为：Cloudflare Worker API + D1 数据库 + FTS5 全文索引 + Cron 采集 + 授权下载流式代理。
 
-文件：`index.html`、`styles.css`、`app.js`、`games.json`、`data.json`。
+## 当前能力
 
-上传全部文件到 GitHub 仓库根目录，再用 Cloudflare Pages 导入仓库。Framework preset 选 None，Build command 留空，输出目录使用根目录 `.`。
+- 全站搜索：游戏中文名、英文名、简介、标签；支持 PC、在线游玩、怀旧游戏分类。
+- 数据入库：通过受保护的 `/api/admin/import` 导入 JSON；每条游戏可关联多个来源。
+- 定时采集：Cron 每 6 小时处理已启用的 JSON Feed、RSS 或公开 HTML 列表页。
+- HTML 采集：使用 Cloudflare HTMLRewriter 按来源配置 CSS 选择器抽取公开页面内容。
+- 图片代理：只从来源配置的图片主机白名单读取，并缓存 1 小时。
+- 下载代理：仅允许 `authorized: true` 且下载域名在来源白名单里的文件；保留 HTTP Range / 206 响应，响应体以 ReadableStream 直通，不把大文件整体读进 Worker 内存。
+- 在线游戏：作为 `game_type: "online"` 条目入库，显示“开始游玩”；只有 `embed_allowed: true` 的来源才显示站内 iframe 按钮。
+- 本站广告过滤：默认开启，过滤本站页面中常见广告槽、广告/追踪域名请求和广告弹窗。不会修改第三方在线游戏 iframe 的内部内容，也不承诺移除游戏运营方页面内的广告。
 
-当前搜索会按 `games.json` 中的中文名、英文名和标签本地筛选，游戏卡片以双列图片卡片呈现，并给出对应来源网站的公开网页搜索入口。原 Emu666 条目已移除，改用用户提供的在线小游戏来源（某音小游戏等）。此版本不会抓取第三方网站实时结果，也不会自动提取网盘链接；真正跨站实时聚合需要网站开放 API/RSS/搜索接口或取得许可。
+## 目录结构
+
+```text
+steam-game-hub-v3/
+├── wrangler.toml
+├── migrations/0001_init.sql
+├── src/worker.js
+├── public/
+│   ├── index.html
+│   ├── styles.css
+│   ├── app.js
+│   ├── adblock.js
+│   ├── game.html
+│   ├── game.js
+│   ├── admin.html
+│   ├── admin.js
+│   ├── import-template.json
+│   └── _headers
+└── examples/source-config-example.json
+```
+
+## 部署到你当前的 Cloudflare Worker
+
+你目前的 Worker 项目名为 `steam-game-hub`。建议先下载并备份 GitHub 仓库当前文件，再将本包中的文件和文件夹上传到仓库根目录，覆盖同名旧文件。
+
+### 1. 创建 D1 数据库
+
+在 Cloudflare 控制台：
+
+1. 左侧「存储与数据库」→「D1 SQL 数据库」。
+2. 点击创建数据库，名称填写 `steam-game-hub-db`。
+3. 创建完成后复制 **Database ID**。
+4. 在 GitHub 仓库根目录打开 `wrangler.toml`，将：
+
+   `REPLACE_WITH_D1_DATABASE_ID`
+
+   替换成刚才复制的真实 Database ID。
+
+`wrangler.toml` 已将数据库绑定命名为 `DB`，Worker 中通过 `env.DB` 访问。
+
+### 2. 初始化数据库表
+
+打开刚创建的 D1 数据库 → Console / SQL Console。
+
+打开本包的 `migrations/0001_init.sql`，复制全部 SQL 到 D1 Console 执行。执行完成后会创建游戏、来源、标签、下载表和 FTS5 搜索索引，并预置你给出的资源站目录。
+
+注意：预置来源默认未开启自动采集，且下载主机白名单初始为空；这可以防止在未确认许可和下载域名前误采集或误开放下载。
+
+### 3. 设置管理员令牌
+
+进入 Workers & Pages → `steam-game-hub` → Settings → Variables and Secrets。
+
+添加一个 **Secret**：
+
+- Name：`ADMIN_TOKEN`
+- Value：自己生成一段长随机字符串（建议至少 32 个字符）
+
+不要把这个令牌写入 `wrangler.toml`、GitHub 文件或公开聊天记录。
+
+### 4. 提交并部署
+
+将本包所有内容上传到 GitHub 仓库根目录，包含 `wrangler.toml`、`src`、`public`、`migrations` 文件夹。
+
+Cloudflare Git 部署配置应使用：
+
+- Build command：留空
+- Deploy command：`npx wrangler deploy`
+- Root directory：仓库根目录
+
+提交 GitHub 后会触发部署。若配置或数据库 ID 缺失，部署日志会给出对应错误，不要反复创建同名 Worker。
+
+## 配置来源采集器
+
+本包预置的来源包括：BYRUTOR、卡通游戏站、80Joy、CrazyGames、水果忍者网页版、Slither、VMOS、Poki、某音小游戏、Slow Roads、小霸王其乐无穷、在线 CS 1.6、桌游合集、小可游戏资源库、GameBZK。
+
+进入网站 `/admin.html`，粘贴 `ADMIN_TOKEN`，在 JSON 编辑框中提交来源配置和游戏数据。模板文件：`public/import-template.json`。
+
+### JSON Feed 示例
+
+```json
+{
+  "sources": [
+    {
+      "slug": "xkkgame",
+      "name": "小可游戏资源库",
+      "homepage": "https://www.xkkgame.com/",
+      "kind": "pc",
+      "enabled": true,
+      "feed_url": "https://www.xkkgame.com/你已获许可的公开接口或Feed",
+      "feed_format": "json",
+      "feed_hosts": ["www.xkkgame.com"],
+      "image_hosts": ["www.xkkgame.com", "images.example-cdn.com"],
+      "image_referer": "https://www.xkkgame.com/",
+      "download_hosts": ["download.example-cdn.com"],
+      "request_referer": "https://www.xkkgame.com/"
+    }
+  ],
+  "games": []
+}
+```
+
+`feed_url` 必须是真实、公开且允许自动访问的 JSON Feed/API。不要把示例 URL 当作真实接口。
+
+### HTML 列表页示例
+
+对提供公开 HTML 列表页、但没有 API/RSS 的来源，可以配置 `feed_format: "html"` 和 CSS 选择器。需先在浏览器开发者工具中查看该站页面 DOM，再填写真实选择器：
+
+```json
+{
+  "sources": [
+    {
+      "slug": "your-source",
+      "name": "授权资源站",
+      "homepage": "https://source.example.org/",
+      "kind": "pc",
+      "enabled": true,
+      "feed_url": "https://source.example.org/games/",
+      "feed_format": "html",
+      "feed_hosts": ["source.example.org"],
+      "image_hosts": ["source.example.org", "img.example-cdn.org"],
+      "image_referer": "https://source.example.org/",
+      "download_hosts": ["files.example-cdn.org"],
+      "download_links_authorized": true,
+      "html_selectors": {
+        "card": ".game-card",
+        "title": ".game-title",
+        "link": "a.detail-link",
+        "link_attr": "href",
+        "image": "img.cover",
+        "image_attr": "src",
+        "description": ".game-description",
+        "tag": ".tag",
+        "download": "a.official-download",
+        "download_attr": "href"
+      }
+    }
+  ],
+  "games": []
+}
+```
+
+HTML 解析只读取公开列表页，限制单页 5 MB、每次最多 100 条。需要根据每个站真实 DOM 分别配置选择器；不要假设所有站点的 HTML 结构相同。如果页面内容由登录、付费墙或复杂 JavaScript 动态生成，优先使用网站公开 API、RSS 或对方提供的数据导出，不要绕过访问控制。
+
+### JSON Feed 的每条游戏记录格式
+
+```json
+{
+  "title": "游戏中文名",
+  "title_en": "Game Title",
+  "description": "游戏简介",
+  "cover_url": "https://images.example.org/cover.jpg",
+  "cover_source_slug": "your-source",
+  "category": "动作",
+  "game_type": "pc",
+  "tags": ["动作", "RPG"],
+  "sources": [
+    {"slug": "your-source", "source_url": "https://source.example.org/game/123"}
+  ],
+  "downloads": [
+    {
+      "source_slug": "your-source",
+      "url": "https://files.example.org/game.zip",
+      "file_name": "game.zip",
+      "mime_type": "application/zip",
+      "size_bytes": 123456789,
+      "authorized": true
+    }
+  ]
+}
+```
+
+在线游玩游戏示例：
+
+```json
+{
+  "title": "在线小游戏名称",
+  "title_en": "Browser Game",
+  "description": "浏览器直接游玩",
+  "category": "休闲",
+  "game_type": "online",
+  "play_url": "https://games.example.org/play/abc",
+  "embed_allowed": false,
+  "tags": ["休闲", "在线小游戏"],
+  "sources": [{"slug": "your-source", "source_url": "https://games.example.org/game/abc"}]
+}
+```
+
+### 下载授权和防盗链配置
+
+- 下载记录必须显式设置 `authorized: true`。
+- 对应来源的 `download_hosts` 必须包含下载 URL 的主机名。
+- 如果来源图片文档明确要求 Referer，可配置 `image_referer`；它只允许指向该来源的首页域名。
+- 如果来源方的授权文档明确要求 Referer，可在来源配置中写 `request_referer`；本实现只使用你为该来源明确配置的值，不做通用伪装或绕过。
+- 图片 URL 主机必须位于 `image_hosts` 白名单。
+- 下载 URL 不会通过搜索 API 或游戏详情 API 返回给浏览器；用户只会看到 `/api/download/{id}`。
+- 下载代理会跟随有限次数的重定向，并在每一跳检查目标主机仍在白名单中。
+
+## 大文件与断点续传
+
+下载 API 原样转发 `Range` / `If-Range`，支持源站返回 `206 Partial Content`。Worker 直接把上游 `ReadableStream` 作为响应 body 返回，不调用 `arrayBuffer()`、`blob()` 或 `text()` 读取文件内容，因此不会把整个大文件载入内存。Cloudflare Streams 文档也建议用流处理大响应以避免内存缓冲。
+
+流式传输不等于无限带宽或不限时：超大文件、频繁下载、或源站限速时，优先使用授权的对象存储（如 R2）或来源方签发的短期下载 URL，并按其许可条件分发。
+
+## 广告过滤说明
+
+广告过滤开关默认开启，只处理本网站页面：隐藏常见广告容器、拦截已知广告/追踪主机的本站请求和广告弹窗。第三方在线游戏页面通常运行在独立域名的 iframe 或新标签页中，受浏览器同源策略隔离；本站不会也不能可靠地修改游戏内部 DOM、脚本或广告请求。要让在线游戏嵌入本站，必须由游戏运营方允许嵌入。过滤功能不应破坏第三方游戏本身的脚本或付费/奖励流程。
+
+## API 清单
+
+- `GET /api/health`：服务状态。
+- `GET /api/search?q=&tag=&type=&page=`：搜索目录。
+- `GET /api/game/{slug}`：游戏详情和已授权下载列表（不返回源站下载 URL）。
+- `GET /api/sources`：资源站清单。
+- `GET /api/image/{gameId}`：授权图片代理。
+- `GET /api/download/{downloadId}`：授权下载流式代理，支持 Range。
+- `POST /api/admin/import`：管理员数据导入，要求 `Authorization: Bearer ADMIN_TOKEN`。
+- `POST /api/admin/collect`：管理员立即运行一次已启用的 feed 采集。
+
+## 需要逐站完成的工作
+
+当前 V3 已提供通用 JSON/RSS/HTML 采集器和来源配置系统，但尚未针对你列出的每个网站编造 CSS 选择器或 API 地址。需要逐站确认公开目录页面、真实 DOM/API、图片 CDN 域名、下载文件域名和许可范围后填入对应配置。这样才会得到真实的跨站索引结果，而不是假数据。

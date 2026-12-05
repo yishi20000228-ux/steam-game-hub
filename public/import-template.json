@@ -1,0 +1,55 @@
+{
+  "sources": [
+    {
+      "slug": "your-source",
+      "name": "你的授权资源站",
+      "homepage": "https://source.example.org/",
+      "kind": "pc",
+      "enabled": false,
+      "image_hosts": ["images.example.org"],
+      "image_referer": "https://source.example.org/",
+      "download_hosts": ["files.example.org"],
+      "feed_url": "https://source.example.org/api/games.json",
+      "feed_format": "json",
+      "feed_hosts": ["source.example.org"]
+    }
+  ],
+  "games": [
+    {
+      "title": "示例游戏名称",
+      "title_en": "Example Game",
+      "description": "游戏简介",
+      "cover_url": "https://images.example.org/cover.jpg",
+      "cover_source_slug": "your-source",
+      "category": "动作",
+      "game_type": "pc",
+      "tags": ["动作", "RPG"],
+      "sources": [
+        {"slug": "your-source", "source_url": "https://source.example.org/game/example"}
+      ],
+      "downloads": [
+        {
+          "source_slug": "your-source",
+          "url": "https://files.example.org/example.zip",
+          "file_name": "example.zip",
+          "mime_type": "application/zip",
+          "size_bytes": 123456789,
+          "authorized": true
+        }
+      ]
+    },
+    {
+      "title": "在线小游戏示例",
+      "title_en": "Browser Game Example",
+      "description": "在线游玩游戏示例",
+      "category": "休闲",
+      "game_type": "online",
+      "play_url": "https://games.example.org/play/example",
+      "embed_allowed": false,
+      "tags": ["休闲", "在线小游戏"],
+      "sources": [
+        {"slug": "your-source", "source_url": "https://games.example.org/game/example"}
+      ]
+    }
+  ]
+}

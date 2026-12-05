@@ -1,0 +1,499 @@
+const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
+const MAX_IMPORT_BYTES = 1_000_000;
+const MAX_IMPORT_GAMES = 500;
+const ALLOWED_GAME_TYPES = new Set(["pc", "online", "retro"]);
+
+function json(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extraHeaders } });
+}
+function text(data, status = 200, extraHeaders = {}) {
+  return new Response(data, { status, headers: { "content-type": "text/plain; charset=utf-8", ...extraHeaders } });
+}
+function cleanString(value, max = 5000) {
+  return String(value ?? "").replace(/\u0000/g, "").trim().slice(0, max);
+}
+function parseJsonArray(value) {
+  try { const parsed = JSON.parse(value || "[]"); return Array.isArray(parsed) ? parsed : []; }
+  catch { return []; }
+}
+function safeHttpsUrl(value, allowHttp = false) {
+  try {
+    const u = new URL(String(value));
+    if (u.protocol !== "https:" && !(allowHttp && u.protocol === "http:")) return null;
+    if (u.username || u.password) return null;
+    const host = u.hostname.toLowerCase();
+    if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) return null;
+    if (/^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) return null;
+    return u;
+  } catch { return null; }
+}
+function hostAllowed(url, hosts) {
+  const host = url.hostname.toLowerCase();
+  return hosts.some((item) => {
+    const allowed = String(item).toLowerCase().trim();
+    return allowed && (host === allowed || host.endsWith(`.${allowed}`));
+  });
+}
+function stableSlug(title, titleEn = "") {
+  const value = `${titleEn || title}`.toLowerCase();
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i++) { hash ^= value.charCodeAt(i); hash = Math.imul(hash, 16777619); }
+  const readable = value.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 38) || "game";
+  return `${readable}-${(hash >>> 0).toString(16)}`;
+}
+function safeFilename(name) {
+  return cleanString(name, 180).replace(/[\\/\r\n\0]/g, "_") || "download.bin";
+}
+function contentDisposition(filename) {
+  const fallback = filename.replace(/[^\x20-\x7E]/g, "_").replace(/["\\;]/g, "_");
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+}
+function constantTimeEqual(a, b) {
+  const aa = new TextEncoder().encode(String(a));
+  const bb = new TextEncoder().encode(String(b));
+  if (aa.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < aa.length; i++) diff |= aa[i] ^ bb[i];
+  return diff === 0;
+}
+function parseTags(value) {
+  const input = Array.isArray(value) ? value : String(value || "").split(/[|,，、]/);
+  return [...new Set(input.map((x) => cleanString(x, 32)).filter(Boolean))].slice(0, 30);
+}
+
+async function getSource(env, slug) {
+  return env.DB.prepare("SELECT * FROM sources WHERE slug = ? AND enabled IN (0,1)").bind(slug).first();
+}
+
+async function searchGames(request, env) {
+  const url = new URL(request.url);
+  const q = cleanString(url.searchParams.get("q"), 100);
+  const tag = cleanString(url.searchParams.get("tag"), 40);
+  const type = cleanString(url.searchParams.get("type"), 10);
+  const page = Math.max(1, Math.min(1000, Number(url.searchParams.get("page")) || 1));
+  const limit = Math.max(1, Math.min(40, Number(url.searchParams.get("limit")) || 24));
+  const offset = (page - 1) * limit;
+  const where = ["g.status = 'published'"];
+  const binds = [];
+  if (ALLOWED_GAME_TYPES.has(type)) { where.push("g.game_type = ?"); binds.push(type); }
+  if (tag) {
+    where.push("EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id = gt.tag_id WHERE gt.game_id = g.id AND lower(t.name) = lower(?))");
+    binds.push(tag);
+  }
+  if (q) {
+    if (Array.from(q).length >= 3) {
+      where.push("g.id IN (SELECT game_id FROM games_fts WHERE games_fts MATCH ?)");
+      binds.push(`"${q.replace(/"/g, '""')}"`);
+    } else {
+      const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+      where.push("(g.title LIKE ? ESCAPE '\\' OR g.title_en LIKE ? ESCAPE '\\' OR g.description LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id AND t.name LIKE ? ESCAPE '\\'))");
+      binds.push(like, like, like, like);
+    }
+  }
+  const whereSql = where.join(" AND ");
+  const count = await env.DB.prepare(`SELECT COUNT(*) AS total FROM games g WHERE ${whereSql}`).bind(...binds).first();
+  const stmt = env.DB.prepare(`
+    SELECT g.id, g.slug, g.title, g.title_en, g.description, g.cover_url, g.category, g.game_type,
+      g.play_url, g.embed_allowed, g.updated_at,
+      (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags,
+      (SELECT GROUP_CONCAT(DISTINCT s.name) FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id) AS source_names,
+      (SELECT COUNT(*) FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id WHERE gs.game_id=g.id AND d.status='active' AND d.is_authorized=1) AS download_count,
+      (SELECT MIN(d.id) FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id WHERE gs.game_id=g.id AND d.status='active' AND d.is_authorized=1) AS first_download_id
+    FROM games g WHERE ${whereSql}
+    ORDER BY g.updated_at DESC, g.id DESC LIMIT ? OFFSET ?
+  `).bind(...binds, limit, offset);
+  const result = await stmt.all();
+  const items = (result.results || []).map((row) => ({
+    ...row,
+    cover: row.cover_url ? `/api/image/${row.id}` : null,
+    tags: row.tags ? row.tags.split("|").filter(Boolean) : [],
+    sources: row.source_names ? row.source_names.split(",").filter(Boolean) : [],
+    first_download_id: row.first_download_id || null,
+    download_count: Number(row.download_count || 0),
+  }));
+  return json({ items, page, limit, total: Number(count?.total || 0), query: q, tag, type });
+}
+
+async function getGame(slug, env) {
+  const row = await env.DB.prepare(`
+    SELECT g.*,
+      (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags
+    FROM games g WHERE g.slug=? AND g.status='published'
+  `).bind(slug).first();
+  if (!row) return json({ error: "游戏不存在" }, 404);
+  const sourceRows = await env.DB.prepare(`SELECT s.name, s.slug, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? ORDER BY s.name`).bind(row.id).all();
+  const downloadRows = await env.DB.prepare(`SELECT d.id, d.file_name, d.mime_type, d.size_bytes, s.name AS source_name FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all();
+  return json({ ...row, cover: row.cover_url ? `/api/image/${row.id}` : null, tags: row.tags ? row.tags.split("|").filter(Boolean) : [], sources: sourceRows.results || [], downloads: downloadRows.results || [] });
+}
+
+async function fetchAllowlisted(url, hosts, headers, maxRedirects = 4) {
+  let current = new URL(url);
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    if (!safeHttpsUrl(current.href) || !hostAllowed(current, hosts)) throw new Error("源站地址不在授权主机白名单中");
+    const response = await fetch(current.href, { method: "GET", headers, redirect: "manual" });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get("location");
+      if (!location || hop === maxRedirects) throw new Error("源站重定向次数过多或缺少 Location");
+      current = new URL(location, current);
+      continue;
+    }
+    return response;
+  }
+  throw new Error("无法完成源站请求");
+}
+
+async function imageProxy(id, env, ctx) {
+  const cacheKey = new Request(`https://cache.local/api/image/${id}`);
+  const cached = await caches.default.match(cacheKey);
+  if (cached) return cached;
+  const row = await env.DB.prepare(`SELECT g.cover_url, s.image_hosts_json, s.image_referer, s.homepage FROM games g LEFT JOIN sources s ON s.slug=g.cover_source_slug WHERE g.id=?`).bind(id).first();
+  if (!row?.cover_url) return text("图片不存在", 404);
+  const url = safeHttpsUrl(row.cover_url);
+  const allowed = parseJsonArray(row.image_hosts_json);
+  if (!url || !hostAllowed(url, allowed)) return text("图片源不在白名单中", 403);
+  try {
+    const imageHeaders = { Accept: "image/avif,image/webp,image/*,*/*;q=0.8" };
+    if (row.image_referer) {
+      const referer = safeHttpsUrl(row.image_referer);
+      if (!referer || !hostAllowed(referer, [new URL(row.homepage).hostname])) return text("图片来源 Referer 配置无效", 500);
+      imageHeaders.Referer = referer.href;
+    }
+    const upstream = await fetchAllowlisted(url.href, allowed, imageHeaders);
+    if (!upstream.ok) return text("图片源暂时不可用", 502);
+    const type = upstream.headers.get("content-type") || "application/octet-stream";
+    if (!type.startsWith("image/")) return text("源站返回的不是图片", 415);
+    const response = new Response(upstream.body, { status: 200, headers: { "content-type": type, "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" } });
+    ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
+    return response;
+  } catch (error) {
+    return text(`图片代理失败：${error.message}`, 502);
+  }
+}
+
+async function downloadProxy(request, id, env) {
+  const row = await env.DB.prepare(`
+    SELECT d.*, s.download_hosts_json, s.request_referer, s.homepage
+    FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug
+    WHERE d.id=? AND d.status='active' AND d.is_authorized=1
+  `).bind(id).first();
+  if (!row) return json({ error: "下载资源不存在或未标记为已授权" }, 404);
+  const target = safeHttpsUrl(row.upstream_url);
+  const hosts = parseJsonArray(row.download_hosts_json);
+  if (!target || !hostAllowed(target, hosts)) return json({ error: "下载源不在授权主机白名单中" }, 403);
+
+  const headers = new Headers({ "Accept": "*/*" });
+  const range = request.headers.get("Range");
+  if (range) {
+    if (!/^bytes=\d*-\d*(,\s*\d*-\d*)*$/.test(range) || range.length > 200) return json({ error: "Range 请求格式无效" }, 416);
+    headers.set("Range", range);
+  }
+  const ifRange = request.headers.get("If-Range");
+  if (ifRange) headers.set("If-Range", ifRange.slice(0, 200));
+  // 仅在资源站的授权/技术文档明确要求时配置 request_referer；不做通用防盗链绕过。
+  if (row.request_referer) {
+    const referer = safeHttpsUrl(row.request_referer);
+    const sourceHost = new URL(row.homepage).hostname;
+    if (!referer || !hostAllowed(referer, [sourceHost])) return json({ error: "来源 Referer 不属于配置的资源站域名" }, 500);
+    headers.set("Referer", referer.href);
+  }
+  try {
+    // 保持 response.body 为 ReadableStream；绝不调用 arrayBuffer()/blob()，避免把大文件整体载入内存。
+    const upstream = await fetchAllowlisted(target.href, hosts, headers, 4);
+    if (![200, 206, 416].includes(upstream.status)) return json({ error: `下载源返回 HTTP ${upstream.status}` }, 502);
+    const out = new Headers({
+      "content-type": (row.mime_type && row.mime_type !== "application/octet-stream") ? row.mime_type : (upstream.headers.get("content-type") || "application/octet-stream"),
+      "content-disposition": contentDisposition(safeFilename(row.file_name)),
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+      "accept-ranges": upstream.headers.get("accept-ranges") || "bytes",
+    });
+    for (const header of ["content-range", "etag", "last-modified"]) {
+      const value = upstream.headers.get(header);
+      if (value) out.set(header, value);
+    }
+    return new Response(request.method === "HEAD" ? null : upstream.body, { status: upstream.status, headers: out });
+  } catch (error) {
+    return json({ error: `下载代理失败：${error.message}` }, 502);
+  }
+}
+
+async function upsertSource(env, s) {
+  const slug = cleanString(s.slug, 50).toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) throw new Error(`来源 slug 无效：${slug}`);
+  const homepage = safeHttpsUrl(s.homepage);
+  if (!homepage) throw new Error(`来源 ${slug} 的 homepage 必须是 HTTPS 公网地址`);
+  const imageHosts = [...new Set((s.image_hosts || [homepage.hostname]).map(x => String(x).toLowerCase().trim()).filter(Boolean))];
+  const downloadHosts = [...new Set((s.download_hosts || []).map(x => String(x).toLowerCase().trim()).filter(Boolean))];
+  const feedHosts = [...new Set((s.feed_hosts || [homepage.hostname]).map(x => String(x).toLowerCase().trim()).filter(Boolean))];
+  const feedUrl = s.feed_url ? safeHttpsUrl(s.feed_url) : null;
+  if (s.feed_url && (!feedUrl || !hostAllowed(feedUrl, feedHosts))) throw new Error(`来源 ${slug} 的 feed_url 不在 feed_hosts 白名单中`);
+  const referer = s.request_referer ? safeHttpsUrl(s.request_referer) : null;
+  if (s.request_referer && (!referer || !hostAllowed(referer, [homepage.hostname]))) throw new Error(`来源 ${slug} 的 request_referer 必须属于来源首页域名`);
+  const imageReferer = s.image_referer ? safeHttpsUrl(s.image_referer) : null;
+  if (s.image_referer && (!imageReferer || !hostAllowed(imageReferer, [homepage.hostname]))) throw new Error(`来源 ${slug} 的 image_referer 必须属于来源首页域名`);
+  const format = ["rss", "json", "html"].includes(s.feed_format) ? s.feed_format : null;
+  if (feedUrl && !format) throw new Error(`来源 ${slug} 设置 feed_url 时，feed_format 必须是 json、rss 或 html`);
+  const htmlSelectors = s.html_selectors && typeof s.html_selectors === "object" ? s.html_selectors : {};
+  await env.DB.prepare(`INSERT INTO sources (slug,name,homepage,kind,enabled,feed_url,feed_format,html_selectors_json,download_links_authorized,feed_hosts_json,image_hosts_json,image_referer,download_hosts_json,request_referer,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
+    ON CONFLICT(slug) DO UPDATE SET name=excluded.name, homepage=excluded.homepage, kind=excluded.kind, enabled=excluded.enabled,
+    feed_url=excluded.feed_url, feed_format=excluded.feed_format, html_selectors_json=excluded.html_selectors_json,
+    download_links_authorized=excluded.download_links_authorized, feed_hosts_json=excluded.feed_hosts_json,
+    image_hosts_json=excluded.image_hosts_json, image_referer=excluded.image_referer, download_hosts_json=excluded.download_hosts_json, request_referer=excluded.request_referer, updated_at=CURRENT_TIMESTAMP`)
+    .bind(slug, cleanString(s.name, 100) || slug, homepage.href, cleanString(s.kind, 20) || "pc", s.enabled ? 1 : 0,
+      feedUrl?.href || null, format, JSON.stringify(htmlSelectors), s.download_links_authorized ? 1 : 0,
+      JSON.stringify(feedHosts), JSON.stringify(imageHosts), imageReferer?.href || null, JSON.stringify(downloadHosts), referer?.href || null).run();
+}
+
+async function importGames(env, items) {
+  let imported = 0;
+  let skippedDownloads = 0;
+  for (const item of items) {
+    const title = cleanString(item.title, 200);
+    if (!title) continue;
+    const titleEn = cleanString(item.title_en, 200);
+    const slug = cleanString(item.slug, 80) || stableSlug(title, titleEn);
+    const type = ALLOWED_GAME_TYPES.has(item.game_type) ? item.game_type : "pc";
+    const coverUrl = item.cover_url ? safeHttpsUrl(item.cover_url) : null;
+    const coverSourceSlug = cleanString(item.cover_source_slug || item.source_slug, 50).toLowerCase() || null;
+    await env.DB.prepare(`INSERT INTO games (slug,title,title_en,description,cover_url,cover_source_slug,category,game_type,play_url,embed_allowed,status,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?, 'published',CURRENT_TIMESTAMP)
+      ON CONFLICT(slug) DO UPDATE SET title=excluded.title,title_en=excluded.title_en,description=excluded.description,cover_url=excluded.cover_url,
+      cover_source_slug=excluded.cover_source_slug,category=excluded.category,game_type=excluded.game_type,play_url=excluded.play_url,
+      embed_allowed=excluded.embed_allowed,status='published',updated_at=CURRENT_TIMESTAMP`)
+      .bind(slug, title, titleEn, cleanString(item.description, 5000), coverUrl?.href || null, coverSourceSlug,
+        cleanString(item.category, 60) || "未分类", type,
+        item.play_url ? (safeHttpsUrl(item.play_url, true)?.href || null) : null, item.embed_allowed ? 1 : 0).run();
+    const game = await env.DB.prepare("SELECT id FROM games WHERE slug=?").bind(slug).first();
+    if (!game) continue;
+    const tags = parseTags(item.tags);
+    await env.DB.prepare("DELETE FROM game_tags WHERE game_id=?").bind(game.id).run();
+    for (const tag of tags) {
+      await env.DB.prepare("INSERT OR IGNORE INTO tags(name) VALUES (?)").bind(tag).run();
+      const tagRow = await env.DB.prepare("SELECT id FROM tags WHERE name=?").bind(tag).first();
+      if (tagRow) await env.DB.prepare("INSERT OR IGNORE INTO game_tags(game_id,tag_id) VALUES (?,?)").bind(game.id, tagRow.id).run();
+    }
+    await env.DB.prepare("DELETE FROM games_fts WHERE game_id=?").bind(String(game.id)).run();
+    await env.DB.prepare("INSERT INTO games_fts(title,title_en,description,tags,game_id) VALUES (?,?,?,?,?)")
+      .bind(title, titleEn, cleanString(item.description, 5000), tags.join(" "), String(game.id)).run();
+
+    const sourceItems = Array.isArray(item.sources) ? item.sources : (item.source_slug ? [{ slug: item.source_slug, source_url: item.source_url || item.play_url || "" }] : []);
+    const gameSourceIds = new Map();
+    for (const sourceItem of sourceItems) {
+      const sourceSlug = cleanString(sourceItem.slug, 50).toLowerCase();
+      if (!sourceSlug) continue;
+      const source = await getSource(env, sourceSlug);
+      if (!source) continue;
+      const sourceUrl = safeHttpsUrl(sourceItem.source_url || source.homepage, true);
+      if (!sourceUrl) continue;
+      await env.DB.prepare(`INSERT INTO game_sources(game_id,source_slug,source_url,source_item_id,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)
+        ON CONFLICT(source_slug,source_url) DO UPDATE SET game_id=excluded.game_id,source_item_id=excluded.source_item_id,updated_at=CURRENT_TIMESTAMP`)
+        .bind(game.id, sourceSlug, sourceUrl.href, cleanString(sourceItem.source_item_id, 200) || null).run();
+      const gs = await env.DB.prepare("SELECT id FROM game_sources WHERE source_slug=? AND source_url=?").bind(sourceSlug, sourceUrl.href).first();
+      if (gs) gameSourceIds.set(sourceSlug, gs.id);
+    }
+    for (const download of (Array.isArray(item.downloads) ? item.downloads : [])) {
+      if (download.authorized !== true) { skippedDownloads++; continue; }
+      const sourceSlug = cleanString(download.source_slug || item.source_slug, 50).toLowerCase();
+      const source = await getSource(env, sourceSlug);
+      const upstreamUrl = safeHttpsUrl(download.url);
+      const allowedHosts = source ? parseJsonArray(source.download_hosts_json) : [];
+      if (!source || !upstreamUrl || !hostAllowed(upstreamUrl, allowedHosts)) { skippedDownloads++; continue; }
+      let gameSourceId = gameSourceIds.get(sourceSlug);
+      if (!gameSourceId) {
+        await env.DB.prepare(`INSERT INTO game_sources(game_id,source_slug,source_url) VALUES (?,?,?) ON CONFLICT(source_slug,source_url) DO UPDATE SET game_id=excluded.game_id`)
+          .bind(game.id, sourceSlug, source.homepage).run();
+        const gs = await env.DB.prepare("SELECT id FROM game_sources WHERE source_slug=? AND source_url=?").bind(sourceSlug, source.homepage).first();
+        gameSourceId = gs?.id;
+      }
+      if (!gameSourceId) { skippedDownloads++; continue; }
+      await env.DB.prepare(`INSERT INTO downloads(game_source_id,upstream_url,file_name,mime_type,size_bytes,is_authorized,status,updated_at)
+        VALUES (?,?,?,?,?,1,'active',CURRENT_TIMESTAMP)
+        ON CONFLICT(game_source_id,upstream_url) DO UPDATE SET file_name=excluded.file_name,mime_type=excluded.mime_type,size_bytes=excluded.size_bytes,is_authorized=1,status='active',updated_at=CURRENT_TIMESTAMP`)
+        .bind(gameSourceId, upstreamUrl.href, safeFilename(download.file_name || `${title}.zip`), cleanString(download.mime_type, 100) || "application/octet-stream", Number.isFinite(Number(download.size_bytes)) ? Number(download.size_bytes) : null).run();
+    }
+    imported++;
+  }
+  return { imported, skippedDownloads };
+}
+
+async function adminCollect(request, env) {
+  if (!env.ADMIN_TOKEN) return json({ error: "尚未配置 ADMIN_TOKEN 密钥" }, 503);
+  const auth = request.headers.get("authorization") || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  if (!constantTimeEqual(token, env.ADMIN_TOKEN)) return json({ error: "管理员令牌无效" }, 401);
+  const result = await collectFeeds(env);
+  return json({ ok: true, ...result });
+}
+
+async function adminImport(request, env) {
+  if (!env.ADMIN_TOKEN) return json({ error: "尚未配置 ADMIN_TOKEN 密钥" }, 503);
+  const auth = request.headers.get("authorization") || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  if (!constantTimeEqual(token, env.ADMIN_TOKEN)) return json({ error: "管理员令牌无效" }, 401);
+  const length = Number(request.headers.get("content-length") || 0);
+  if (length > MAX_IMPORT_BYTES) return json({ error: "导入内容超过 1 MB 限制" }, 413);
+  let rawBody;
+  try { rawBody = await request.text(); } catch { return json({ error: "无法读取导入内容" }, 400); }
+  if (new TextEncoder().encode(rawBody).byteLength > MAX_IMPORT_BYTES) return json({ error: "导入内容超过 1 MB 限制" }, 413);
+  let payload;
+  try { payload = JSON.parse(rawBody); } catch { return json({ error: "JSON 格式无效" }, 400); }
+  const sources = Array.isArray(payload.sources) ? payload.sources : [];
+  const games = Array.isArray(payload.games) ? payload.games : [];
+  if (games.length > MAX_IMPORT_GAMES) return json({ error: `单次最多导入 ${MAX_IMPORT_GAMES} 个游戏` }, 413);
+  try {
+    for (const source of sources) await upsertSource(env, source);
+    const result = await importGames(env, games);
+    return json({ ok: true, sources_saved: sources.length, ...result });
+  } catch (error) {
+    return json({ error: error.message || "导入失败" }, 400);
+  }
+}
+
+function decodeXml(value) {
+  return String(value || "").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+}
+function parseRss(xml, sourceSlug) {
+  const items = [];
+  for (const match of xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
+    const block = match[1];
+    const field = (name) => block.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)<\\/${name}>`, "i"))?.[1] || "";
+    const enclosure = block.match(/<enclosure[^>]*url=["']([^"']+)["'][^>]*>/i)?.[1];
+    const image = block.match(/<media:content[^>]*url=["']([^"']+)["']/i)?.[1] || block.match(/<itunes:image[^>]*href=["']([^"']+)["']/i)?.[1];
+    const link = decodeXml(field("link"));
+    const title = decodeXml(field("title"));
+    if (!title || !link) continue;
+    items.push({ title, description: decodeXml(field("description")), source_slug: sourceSlug, source_url: link, cover_url: image || null,
+      downloads: enclosure ? [{ source_slug: sourceSlug, url: enclosure, file_name: `${title}.bin`, authorized: false }] : [] });
+  }
+  return items;
+}
+function absoluteUrl(raw, base) {
+  try { return new URL(raw, base).href; } catch { return ""; }
+}
+async function parseHtmlCatalog(response, source) {
+  let selectors;
+  try { selectors = JSON.parse(source.html_selectors_json || "{}"); } catch { selectors = {}; }
+  const cardSelector = cleanString(selectors.card, 180);
+  const titleSelector = cleanString(selectors.title, 180);
+  if (!cardSelector || !titleSelector) throw new Error("HTML 来源必须配置 html_selectors.card 和 html_selectors.title");
+  const records = [];
+  let current = null;
+  let currentTag = "";
+  const base = source.feed_url;
+  const attr = (element, key, fallback) => element.getAttribute(selectors[key] || fallback || "");
+  const rewriter = new HTMLRewriter()
+    .on(cardSelector, {
+      element(element) {
+        const record = { title: "", description: "", cover_url: "", source_url: "", download_url: "", tags: [] };
+        current = record;
+        element.onEndTag(() => {
+          if (record.title.trim()) records.push(record);
+          current = null;
+        });
+      }
+    })
+    .on(titleSelector, {
+      element(element) { if (current && selectors.title_attr) current.title = attr(element, "title_attr", ""); },
+      text(chunk) { if (current && !selectors.title_attr) current.title += chunk.text; }
+    });
+  const descriptionSelector = cleanString(selectors.description, 180);
+  const imageSelector = cleanString(selectors.image, 180);
+  const linkSelector = cleanString(selectors.link, 180);
+  const tagSelector = cleanString(selectors.tag, 180);
+  const downloadSelector = cleanString(selectors.download, 180);
+  if (descriptionSelector) rewriter.on(descriptionSelector, {
+    element(element) { if (current && selectors.description_attr) current.description = attr(element, "description_attr", ""); },
+    text(chunk) { if (current && !selectors.description_attr) current.description += chunk.text; }
+  });
+  if (imageSelector) rewriter.on(imageSelector, { element(element) { if (current) current.cover_url = absoluteUrl(attr(element, "image_attr", "src"), base); } });
+  if (linkSelector) rewriter.on(linkSelector, { element(element) { if (current && !current.source_url) current.source_url = absoluteUrl(attr(element, "link_attr", "href"), base); } });
+  if (tagSelector) rewriter.on(tagSelector, {
+    element(element) {
+      currentTag = "";
+      const parentRecord = current;
+      element.onEndTag(() => {
+        const value = cleanString(currentTag, 32);
+        if (parentRecord && value) parentRecord.tags.push(value);
+        currentTag = "";
+      });
+    },
+    text(chunk) { if (current) currentTag += chunk.text; }
+  });
+  if (downloadSelector) rewriter.on(downloadSelector, { element(element) { if (current && !current.download_url) current.download_url = absoluteUrl(attr(element, "download_attr", "href"), base); } });
+  const transformed = rewriter.transform(response);
+  // 目录页限定小体积读取；下载文件本身完全不走此解析流程。
+  const html = await transformed.text();
+  if (html.length > 5_000_000) throw new Error("HTML 目录页超过 5 MB，请使用分页 feed 或官方 API");
+  return records.slice(0, 100).map((record) => ({
+    title: cleanString(record.title, 200), description: cleanString(record.description, 4000),
+    cover_url: record.cover_url || null, source_slug: source.slug,
+    source_url: record.source_url || base,
+    tags: record.tags,
+    downloads: record.download_url && source.download_links_authorized ? [{
+      source_slug: source.slug, url: record.download_url, file_name: `${record.title}.zip`, authorized: true
+    }] : []
+  }));
+}
+
+async function collectFeeds(env) {
+  if (!env.DB) return { collected: 0 };
+  const sources = await env.DB.prepare("SELECT * FROM sources WHERE enabled=1 AND feed_url IS NOT NULL AND feed_format IS NOT NULL LIMIT 30").all();
+  let collected = 0;
+  for (const source of (sources.results || [])) {
+    const feedUrl = safeHttpsUrl(source.feed_url);
+    const feedHosts = parseJsonArray(source.feed_hosts_json);
+    if (!feedUrl || !hostAllowed(feedUrl, feedHosts)) continue;
+    try {
+      const response = await fetchAllowlisted(feedUrl.href, feedHosts, { Accept: "application/json, application/rss+xml, application/xml, text/xml;q=0.9" });
+      if (!response.ok) continue;
+      const feedLength = Number(response.headers.get("content-length") || 0);
+      if (feedLength > 5_000_000) continue;
+      const body = await response.text();
+      if (body.length > 5_000_000) continue;
+      let items = [];
+      if (source.feed_format === "json") {
+        const data = JSON.parse(body);
+        items = Array.isArray(data) ? data : (Array.isArray(data.items) ? data.items : []);
+      } else if (source.feed_format === "rss") {
+        items = parseRss(body, source.slug);
+      } else if (source.feed_format === "html") {
+        const htmlResponse = new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } });
+        items = await parseHtmlCatalog(htmlResponse, source);
+        items = items.map((item) => ({ ...item, cover_source_slug: source.slug }));
+      }
+      const normalized = items.slice(0, 100).map((item) => ({ ...item, source_slug: item.source_slug || source.slug,
+        sources: item.sources || [{ slug: source.slug, source_url: item.source_url || item.url || source.homepage }] }));
+      const result = await importGames(env, normalized);
+      collected += result.imported;
+    } catch (error) {
+      console.error(`Feed ${source.slug} failed:`, error.message);
+    }
+  }
+  return { collected };
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-origin": url.origin, "access-control-allow-methods": "GET,POST,HEAD,OPTIONS", "access-control-allow-headers": "content-type,authorization,range,if-range" } });
+    if (!env.DB && !["/api/health"].includes(url.pathname)) return json({ error: "D1 数据库尚未绑定，请先完成数据库配置" }, 503);
+    if (url.pathname === "/api/health") return json({ ok: true, database: Boolean(env.DB), version: "3.0.0" });
+    if (url.pathname === "/api/search" && request.method === "GET") return searchGames(request, env);
+    if (url.pathname === "/api/sources" && request.method === "GET") {
+      const rows = await env.DB.prepare("SELECT slug,name,homepage,kind,enabled FROM sources ORDER BY kind,name").all();
+      return json({ items: rows.results || [] });
+    }
+    if (url.pathname.startsWith("/api/game/") && request.method === "GET") return getGame(decodeURIComponent(url.pathname.split("/").pop()), env);
+    if (url.pathname.startsWith("/api/image/") && request.method === "GET") return imageProxy(Number(url.pathname.split("/").pop()), env, ctx);
+    if (url.pathname.startsWith("/api/download/") && request.method === "GET") return downloadProxy(request, Number(url.pathname.split("/").pop()), env);
+    if (url.pathname === "/api/admin/import" && request.method === "POST") return adminImport(request, env);
+    if (url.pathname === "/api/admin/collect" && request.method === "POST") return adminCollect(request, env);
+    return json({ error: "API 路由不存在" }, 404);
+  },
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(collectFeeds(env).then((result) => console.log("Feed collection complete", result)));
+  },
+};

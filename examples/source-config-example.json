@@ -1,0 +1,30 @@
+{
+  "sources": [
+    {
+      "slug": "xkkgame",
+      "name": "小可游戏资源库",
+      "homepage": "https://www.xkkgame.com/",
+      "kind": "pc",
+      "enabled": true,
+      "feed_url": "https://www.xkkgame.com/REPLACE_WITH_AUTHORIZED_PUBLIC_LISTING_ENDPOINT",
+      "feed_format": "html",
+      "feed_hosts": ["www.xkkgame.com"],
+      "image_hosts": ["www.xkkgame.com", "REPLACE_WITH_IMAGE_CDN_HOST"],
+      "download_hosts": ["REPLACE_WITH_AUTHORIZED_DOWNLOAD_HOST"],
+      "download_links_authorized": false,
+      "html_selectors": {
+        "card": ".REPLACE_WITH_GAME_CARD_SELECTOR",
+        "title": ".REPLACE_WITH_TITLE_SELECTOR",
+        "link": "a.REPLACE_WITH_DETAIL_LINK_SELECTOR",
+        "link_attr": "href",
+        "image": "img.REPLACE_WITH_COVER_SELECTOR",
+        "image_attr": "data-src",
+        "description": ".REPLACE_WITH_DESCRIPTION_SELECTOR",
+        "tag": ".REPLACE_WITH_TAG_SELECTOR",
+        "download": "a.REPLACE_WITH_LICENSED_DOWNLOAD_SELECTOR",
+        "download_attr": "href"
+      }
+    }
+  ],
+  "games": []
+}

@@ -1,0 +1,103 @@
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const form = $("search-form"), input = $("search-input"), typeSelect = $("type-select");
+  const grid = $("game-grid"), resultCount = $("result-count"), resultsTitle = $("results-title");
+  const resultDescription = $("results-description"), tagsBox = $("tag-row"), pagination = $("pagination");
+  const apiStatus = $("api-status");
+  const playDialog = $("play-dialog"), playFrame = $("play-frame");
+  const popularTags = ["动作", "RPG", "射击", "冒险", "模拟", "经营", "休闲", "怀旧", "在线小游戏", "开放世界"];
+  let page = 1, total = 0, activeTag = "", debounceTimer = null;
+
+  function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  function renderTags() {
+    tagsBox.innerHTML = popularTags.map((tag) => `<button class="tag-chip${activeTag === tag ? " active" : ""}" type="button" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`).join("");
+    tagsBox.querySelectorAll("[data-tag]").forEach((button) => button.addEventListener("click", () => {
+      activeTag = activeTag === button.dataset.tag ? "" : button.dataset.tag;
+      page = 1; renderTags(); loadResults();
+    }));
+  }
+  function typeLabel(type) { return type === "online" ? "在线游玩" : type === "retro" ? "怀旧游戏" : "PC 游戏"; }
+  function cardHtml(game) {
+    const cover = game.cover
+      ? `<img loading="lazy" src="${escapeHtml(game.cover)}" alt="${escapeHtml(game.title)}" onerror="this.remove();this.parentElement.querySelector('.cover-fallback').hidden=false">`
+      : "";
+    const sources = (game.sources || []).map((name) => `<span class="source-chip">${escapeHtml(name)}</span>`).join("");
+    const tags = (game.tags || []).map((tag) => `<button class="game-tag" type="button" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`).join("");
+    let action = "<span class='action-btn disabled'>资源待收录</span>";
+    if (game.game_type === "online" && game.play_url) {
+      action = game.embed_allowed
+        ? `<button class="action-btn primary" type="button" data-embed="${escapeHtml(game.play_url)}" data-title="${escapeHtml(game.title)}">本页游玩</button><a class="action-btn" target="_blank" rel="noopener noreferrer" href="${escapeHtml(game.play_url)}">新窗口打开</a>`
+        : `<a class="action-btn primary" target="_blank" rel="noopener noreferrer" href="${escapeHtml(game.play_url)}">开始游玩</a>`;
+    } else if (game.first_download_id) {
+      action = `<a class="action-btn primary" href="/api/download/${Number(game.first_download_id)}">下载${game.download_count > 1 ? `（${Number(game.download_count)} 个来源）` : ""}</a>`;
+    }
+    return `<article class="game-card">
+      <div class="cover-wrap">${cover}<div class="cover-fallback" ${game.cover ? "hidden" : ""}>${escapeHtml(game.title)}</div><span class="type-label">${typeLabel(game.game_type)}</span></div>
+      <div class="game-info">
+        <div class="title-row"><h3>${escapeHtml(game.title)}</h3></div>
+        ${game.title_en ? `<div class="game-en">${escapeHtml(game.title_en)}</div>` : ""}
+        ${game.description ? `<p class="game-description">${escapeHtml(game.description)}</p>` : ""}
+        <div class="tag-list">${tags}</div>
+        ${sources ? `<div class="source-list" style="margin-top:10px">${sources}</div>` : ""}
+        <div class="card-actions">${action}<a class="action-btn" href="/game.html?slug=${encodeURIComponent(game.slug)}">详情</a></div>
+      </div>
+    </article>`;
+  }
+  async function loadResults() {
+    const query = input.value.trim();
+    const params = new URLSearchParams({ q: query, page: String(page), limit: "24" });
+    if (typeSelect.value !== "all") params.set("type", typeSelect.value);
+    if (activeTag) params.set("tag", activeTag);
+    grid.innerHTML = '<div class="state-card">正在搜索数据库…</div>';
+    try {
+      const response = await fetch(`/api/search?${params}`, { headers: { Accept: "application/json" } });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      total = Number(data.total || 0);
+      resultCount.textContent = `${total} 款游戏`;
+      resultsTitle.textContent = query ? `“${query}”的搜索结果` : activeTag ? `标签：${activeTag}` : "精选游戏";
+      resultDescription.textContent = "结果来自已导入并建立索引的数据源；下载按钮只显示经过授权的文件。";
+      apiStatus.textContent = "搜索数据库已连接";
+      grid.innerHTML = data.items.length ? data.items.map(cardHtml).join("") : '<div class="state-card">暂时没有匹配结果。请更换关键词，或在数据管理页导入已授权的资源目录。</div>';
+      const pages = Math.max(1, Math.ceil(total / Number(data.limit || 24)));
+      pagination.hidden = pages <= 1;
+      $("page-label").textContent = `第 ${page} / ${pages} 页`;
+      $("prev-page").disabled = page <= 1;
+      $("next-page").disabled = page >= pages;
+      grid.querySelectorAll("[data-tag]").forEach((button) => button.addEventListener("click", () => {
+        activeTag = button.dataset.tag; page = 1; renderTags(); loadResults();
+      }));
+      grid.querySelectorAll("[data-embed]").forEach((button) => button.addEventListener("click", () => {
+        playFrame.src = button.dataset.embed; $("play-title").textContent = button.dataset.title || "在线游玩"; playDialog.showModal();
+      }));
+    } catch (error) {
+      apiStatus.textContent = "数据库连接失败";
+      grid.innerHTML = `<div class="state-card">搜索失败：${escapeHtml(error.message)}<br>请确认 D1 已创建、绑定并执行数据库初始化。</div>`;
+      resultCount.textContent = "暂不可用";
+      pagination.hidden = true;
+    }
+  }
+  form.addEventListener("submit", (event) => { event.preventDefault(); page = 1; loadResults(); });
+  input.addEventListener("input", () => { clearTimeout(debounceTimer); debounceTimer = setTimeout(() => { page = 1; loadResults(); }, 250); });
+  typeSelect.addEventListener("change", () => { page = 1; loadResults(); });
+  $("prev-page").addEventListener("click", () => { if (page > 1) { page--; loadResults(); window.scrollTo({ top: 420, behavior: "smooth" }); } });
+  $("next-page").addEventListener("click", () => { page++; loadResults(); window.scrollTo({ top: 420, behavior: "smooth" }); });
+  $("close-play").addEventListener("click", () => { playDialog.close(); playFrame.src = "about:blank"; });
+  playDialog.addEventListener("close", () => { playFrame.src = "about:blank"; });
+  const adToggle = $("adblock-toggle");
+  function updateAdButton() {
+    const enabled = window.SGHAdblock?.isEnabled?.() ?? true;
+    adToggle.textContent = enabled ? "广告拦截：开启" : "广告拦截：关闭";
+    adToggle.classList.toggle("active", enabled);
+  }
+  adToggle.addEventListener("click", () => {
+    const enabled = window.SGHAdblock?.toggle?.();
+    updateAdButton();
+    if (enabled === false) alert("广告过滤已关闭；刷新后会重新显示页面中符合规则的广告容器。第三方在线游戏内部广告不受本开关控制。");
+  });
+  renderTags();
+  updateAdButton();
+  loadResults();
+})();
