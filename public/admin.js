@@ -29,15 +29,9 @@
       const response = await fetch("/api/admin/import", { method: "POST", headers: { "content-type": "application/json", "authorization": `Bearer ${token.value}` }, body: JSON.stringify(payload) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
-      if (Array.isArray(payload.sources) && payload.sources.length) {
-        output.textContent = JSON.stringify({ import: result, collection: "正在启动…" }, null, 2);
-        const collectResponse = await fetch("/api/admin/collect", { method: "POST", headers: { "authorization": `Bearer ${token.value}` } });
-        const collection = await collectResponse.json();
-        output.textContent = JSON.stringify({ import: result, collection }, null, 2);
-        if (!collectResponse.ok) throw new Error(collection.error || `采集 HTTP ${collectResponse.status}`);
-      } else {
-        output.textContent = JSON.stringify(result, null, 2);
-      }
+      output.textContent = JSON.stringify(result, null, 2) + (Array.isArray(payload.sources) && payload.sources.length
+        ? "\\n\\n来源配置已保存。接下来请单独点击「立即运行一次采集」，避免导入请求因长时间采集而超时。"
+        : "");
     } catch (error) { output.textContent = `导入失败：${error.message}`; }
     finally { button.disabled = false; }
   });
