@@ -571,7 +571,7 @@ async function collectFeeds(env) {
     const feedHosts = parseJsonArray(source.feed_hosts_json);
     if (!feedUrl || !hostAllowed(feedUrl, feedHosts)) continue;
     try {
-      const response = await fetchAllowlisted(feedUrl.href, feedHosts, { Accept: "application/json, application/rss+xml, application/xml, text/xml;q=0.9" });
+      const response = await fetchAllowlisted(feedUrl.href, feedHosts, { Accept: "text/html,application/xhtml+xml,application/json,application/rss+xml,application/xml,text/xml;q=0.9" });
       if (!response.ok) continue;
       const feedLength = Number(response.headers.get("content-length") || 0);
       if (feedLength > 5_000_000) continue;
