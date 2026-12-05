@@ -3,6 +3,16 @@
   const token = document.getElementById("admin-token"), data = document.getElementById("import-json");
   const button = document.getElementById("import-button"), collectButton = document.getElementById("collect-button"), output = document.getElementById("admin-result");
   data.value = JSON.stringify(template, null, 2);
+  fetch("/source-config.json", { cache: "no-store" })
+    .then((response) => response.ok ? response.json() : Promise.reject(new Error("配置文件不可用")))
+    .then((config) => {
+      if (Array.isArray(config.sources) && config.sources.length) {
+        data.value = JSON.stringify({ sources: config.sources, games: [] }, null, 2);
+        output.hidden = false;
+        output.textContent = "已载入 " + config.sources.length + " 个网页采集来源配置。请先点击「导入数据库」保存来源，再点击「立即运行一次采集」。";
+      }
+    })
+    .catch(() => {});
   collectButton.addEventListener("click", async () => {
     output.hidden = false; output.textContent = "正在运行采集器…"; collectButton.disabled = true;
     try {
