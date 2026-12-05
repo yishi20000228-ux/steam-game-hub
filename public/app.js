@@ -98,5 +98,6 @@
   $("close-play").addEventListener("click", () => { playDialog.close(); playFrame.src = "about:blank"; });
   playDialog.addEventListener("close", () => { playFrame.src = "about:blank"; });
   renderTags();
+  loadSources();
   loadResults();
 })();
