@@ -572,7 +572,7 @@ async function collectFeeds(env) {
           play_url: (source.kind === "online" || source.kind === "retro") ? (item.source_url || null) : null,
           embed_allowed: false, downloads: [] }));
         // 详情页补充简介、封面和关键词；文件链接只从显式授权且命中下载主机白名单的页面中提取。
-        for (const item of items.slice(0, 20)) {
+        for (const item of items.slice(0, 8)) {
           if (!item.source_url) continue;
           try {
             const detail = await fetchAllowlisted(item.source_url, feedHosts, { Accept: "text/html,application/xhtml+xml" });
