@@ -1,6 +1,6 @@
 (() => {
   const $ = (id) => document.getElementById(id);
-  const form = $("search-form"), input = $("search-input"), typeSelect = $("type-select");
+  const form = $("search-form"), input = $("search-input"), typeSelect = $("type-select"), sourceSelect = $("source-select");
   const grid = $("game-grid"), resultCount = $("result-count"), resultsTitle = $("results-title");
   const resultDescription = $("results-description"), tagsBox = $("tag-row"), pagination = $("pagination");
   const apiStatus = $("api-status");
@@ -49,6 +49,7 @@
     const query = input.value.trim();
     const params = new URLSearchParams({ q: query, page: String(page), limit: "24" });
     if (typeSelect.value !== "all") params.set("type", typeSelect.value);
+    if (sourceSelect?.value) params.set("source", sourceSelect.value);
     if (activeTag) params.set("tag", activeTag);
     grid.innerHTML = '<div class="state-card">正在搜索数据库…</div>';
     try {
@@ -82,11 +83,20 @@
   form.addEventListener("submit", (event) => { event.preventDefault(); page = 1; loadResults(); });
   input.addEventListener("input", () => { clearTimeout(debounceTimer); debounceTimer = setTimeout(() => { page = 1; loadResults(); }, 250); });
   typeSelect.addEventListener("change", () => { page = 1; loadResults(); });
+  sourceSelect?.addEventListener("change", () => { page = 1; loadResults(); });
+  async function loadSources() {
+    if (!sourceSelect) return;
+    try {
+      const response = await fetch("/api/sources", { headers: { Accept: "application/json" } });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      sourceSelect.innerHTML = `<option value="">全部来源</option>` + (data.items || []).map((source) => `<option value="${escapeHtml(source.slug)}">${escapeHtml(source.name)}</option>`).join("");
+    } catch (error) { apiStatus.textContent = `来源列表暂不可用：${error.message}`; }
+  }
   $("prev-page").addEventListener("click", () => { if (page > 1) { page--; loadResults(); window.scrollTo({ top: 420, behavior: "smooth" }); } });
   $("next-page").addEventListener("click", () => { page++; loadResults(); window.scrollTo({ top: 420, behavior: "smooth" }); });
   $("close-play").addEventListener("click", () => { playDialog.close(); playFrame.src = "about:blank"; });
   playDialog.addEventListener("close", () => { playFrame.src = "about:blank"; });
   renderTags();
-  updateAdButton();
   loadResults();
 })();
