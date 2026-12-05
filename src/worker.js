@@ -328,6 +328,15 @@ async function adminCollect(request, env) {
   return json({ ok: true, ...result });
 }
 
+async function ensureDatabaseSchema(request, env) {
+  if (!env.ASSETS || !env.DB?.exec) throw new Error("数据库初始化能力不可用：请检查 DB 和 ASSETS 绑定");
+  const schemaResponse = await env.ASSETS.fetch(new Request(new URL("/schema.sql", request.url)));
+  if (!schemaResponse.ok) throw new Error("数据库结构文件未部署，请重新部署 Worker");
+  const schemaSql = await schemaResponse.text();
+  if (!schemaSql.trim()) throw new Error("数据库结构文件为空");
+  await env.DB.exec(schemaSql);
+}
+
 async function adminImport(request, env) {
   if (!env.ADMIN_TOKEN) return json({ error: "尚未配置 ADMIN_TOKEN 密钥" }, 503);
   const auth = request.headers.get("authorization") || "";
@@ -344,6 +353,7 @@ async function adminImport(request, env) {
   const games = Array.isArray(payload.games) ? payload.games : [];
   if (games.length > MAX_IMPORT_GAMES) return json({ error: `单次最多导入 ${MAX_IMPORT_GAMES} 个游戏` }, 413);
   try {
+    await ensureDatabaseSchema(request, env);
     for (const source of sources) await upsertSource(env, source);
     const result = await importGames(env, games);
     return json({ ok: true, sources_saved: sources.length, ...result });
