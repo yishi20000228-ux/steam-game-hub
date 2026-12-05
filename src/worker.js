@@ -525,8 +525,8 @@ async function parseHtmlDownloads(response, base, source) {
         const url = safeHttpsUrl(current.href);
         if (url && hostAllowed(url, hosts)) {
           const path = url.pathname.toLowerCase();
-          const isFile = /\\.(zip|7z|rar|001|exe|msi|iso|apk|dmg|pkg|torrent|tar|gz|bz2|xz|pdf)(?:$|\\.)/i.test(path);
-          const isDownloadRoute = /download|attachment|\\bfile\\b/i.test(path) && /下载|download|网盘|安装包|文件/i.test(current.label);
+          const isFile = /\.(zip|7z|rar|001|exe|msi|iso|apk|dmg|pkg|torrent|tar|gz|bz2|xz|pdf)(?:$|\\.)/i.test(path);
+          const isDownloadRoute = /download|attachment|\bfile\b/i.test(path) && /下载|download|网盘|安装包|文件/i.test(current.label);
           if (isFile || isDownloadRoute) {
             let filename = path.split("/").filter(Boolean).pop() || "download.bin";
             try { filename = decodeURIComponent(filename); } catch {}
