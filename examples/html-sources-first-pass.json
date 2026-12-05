@@ -1,0 +1,264 @@
+{
+  "sources": [
+    {
+      "slug": "byrut",
+      "name": "BYRUTOR",
+      "homepage": "https://byrutgame.org/",
+      "kind": "pc",
+      "enabled": true,
+      "feed_url": "https://byrutgame.org/",
+      "feed_format": "html",
+      "feed_hosts": [
+        "byrutgame.org"
+      ],
+      "image_hosts": [
+        "byrutgame.org"
+      ],
+      "download_hosts": [],
+      "html_selectors": {}
+    },
+    {
+      "slug": "cartoongames",
+      "name": "卡通游戏站",
+      "homepage": "https://cartoongames.io/",
+      "kind": "online",
+      "enabled": true,
+      "feed_url": "https://cartoongames.io/",
+      "feed_format": "html",
+      "feed_hosts": [
+        "cartoongames.io"
+      ],
+      "image_hosts": [
+        "cartoongames.io"
+      ],
+      "download_hosts": [],
+      "html_selectors": {}
+    },
+    {
+      "slug": "80joy",
+      "name": "80Joy",
+      "homepage": "https://80joy.com/",
+      "kind": "retro",
+      "enabled": true,
+      "feed_url": "https://80joy.com/",
+      "feed_format": "html",
+      "feed_hosts": [
+        "80joy.com"
+      ],
+      "image_hosts": [
+        "80joy.com"
+      ],
+      "download_hosts": [],
+      "html_selectors": {}
+    },
+    {
+      "slug": "crazygames",
+      "name": "CrazyGames",
+      "homepage": "https://www.crazygames.com/",
+      "kind": "online",
+      "enabled": true,
+      "feed_url": "https://www.crazygames.com/",
+      "feed_format": "html",
+      "feed_hosts": [
+        "crazygames.com"
+      ],
+      "image_hosts": [
+        "crazygames.com"
+      ],
+      "download_hosts": [],
+      "html_selectors": {}
+    },
+    {
+      "slug": "fruit-ninja-web",
+      "name": "水果忍者网页版",
+      "homepage": "https://fn.heheda.top/",
+      "kind": "online",
+      "enabled": true,
+      "feed_url": "https://fn.heheda.top/",
+      "feed_format": "html",
+      "feed_hosts": [
+        "fn.heheda.top"
+      ],
+      "image_hosts": [
+        "fn.heheda.top"
+      ],
+      "download_hosts": [],
+      "html_selectors": {}
+    },
+    {
+      "slug": "slither",
+      "name": "贪吃蛇在线版",
+      "homepage": "https://slither.com/io",
+      "kind": "online",
+      "enabled": true,
+      "feed_url": "https://slither.com/io",
+      "feed_format": "html",
+      "feed_hosts": [
+        "slither.com"
+      ],
+      "image_hosts": [
+        "slither.com"
+      ],
+      "download_hosts": [],
+      "html_selectors": {}
+    },
+    {
+      "slug": "vmos",
+      "name": "VMOS 云手机",
+      "homepage": "https://shouji.vmos.cn/",
+      "kind": "online",
+      "enabled": true,
+      "feed_url": "https://shouji.vmos.cn/",
+      "feed_format": "html",
+      "feed_hosts": [
+        "vmos.cn"
+      ],
+      "image_hosts": [
+        "vmos.cn"
+      ],
+      "download_hosts": [],
+      "html_selectors": {}
+    },
+    {
+      "slug": "poki",
+      "name": "Poki",
+      "homepage": "https://poki.com/zh",
+      "kind": "online",
+      "enabled": true,
+      "feed_url": "https://poki.com/zh",
+      "feed_format": "html",
+      "feed_hosts": [
+        "poki.com"
+      ],
+      "image_hosts": [
+        "poki.com"
+      ],
+      "download_hosts": [],
+      "html_selectors": {}
+    },
+    {
+      "slug": "douyin-mini",
+      "name": "某音小游戏",
+      "homepage": "https://sq.dl999.cn/",
+      "kind": "online",
+      "enabled": true,
+      "feed_url": "https://sq.dl999.cn/",
+      "feed_format": "html",
+      "feed_hosts": [
+        "sq.dl999.cn",
+        "dl999.cn"
+      ],
+      "image_hosts": [
+        "sq.dl999.cn",
+        "dl999.cn"
+      ],
+      "download_hosts": [],
+      "html_selectors": {}
+    },
+    {
+      "slug": "slowroads",
+      "name": "Slow Roads",
+      "homepage": "https://slowroads.io/",
+      "kind": "online",
+      "enabled": true,
+      "feed_url": "https://slowroads.io/",
+      "feed_format": "html",
+      "feed_hosts": [
+        "slowroads.io"
+      ],
+      "image_hosts": [
+        "slowroads.io"
+      ],
+      "download_hosts": [],
+      "html_selectors": {}
+    },
+    {
+      "slug": "yikm",
+      "name": "小霸王其乐无穷",
+      "homepage": "https://yikm.net/",
+      "kind": "retro",
+      "enabled": true,
+      "feed_url": "https://yikm.net/",
+      "feed_format": "html",
+      "feed_hosts": [
+        "yikm.net"
+      ],
+      "image_hosts": [
+        "yikm.net"
+      ],
+      "download_hosts": [],
+      "html_selectors": {}
+    },
+    {
+      "slug": "play-cs",
+      "name": "在线 CS 1.6",
+      "homepage": "https://play-cs.com/",
+      "kind": "online",
+      "enabled": true,
+      "feed_url": "https://play-cs.com/",
+      "feed_format": "html",
+      "feed_hosts": [
+        "play-cs.com"
+      ],
+      "image_hosts": [
+        "play-cs.com"
+      ],
+      "download_hosts": [],
+      "html_selectors": {}
+    },
+    {
+      "slug": "board-games",
+      "name": "桌游合集",
+      "homepage": "https://game.hullqin.cn/",
+      "kind": "online",
+      "enabled": true,
+      "feed_url": "https://game.hullqin.cn/",
+      "feed_format": "html",
+      "feed_hosts": [
+        "game.hullqin.cn",
+        "hullqin.cn"
+      ],
+      "image_hosts": [
+        "game.hullqin.cn",
+        "hullqin.cn"
+      ],
+      "download_hosts": [],
+      "html_selectors": {}
+    },
+    {
+      "slug": "xkkgame",
+      "name": "小可游戏资源库",
+      "homepage": "https://www.xkkgame.com/category/pcgames",
+      "kind": "pc",
+      "enabled": true,
+      "feed_url": "https://www.xkkgame.com/category/pcgames",
+      "feed_format": "html",
+      "feed_hosts": [
+        "xkkgame.com"
+      ],
+      "image_hosts": [
+        "xkkgame.com"
+      ],
+      "download_hosts": [],
+      "html_selectors": {}
+    },
+    {
+      "slug": "gamebzk",
+      "name": "GameBZK",
+      "homepage": "https://gamebzk.com/",
+      "kind": "pc",
+      "enabled": true,
+      "feed_url": "https://gamebzk.com/",
+      "feed_format": "html",
+      "feed_hosts": [
+        "gamebzk.com"
+      ],
+      "image_hosts": [
+        "gamebzk.com"
+      ],
+      "download_hosts": [],
+      "html_selectors": {}
+    }
+  ],
+  "games": []
+}
