@@ -375,18 +375,74 @@ function absoluteUrl(raw, base) {
 async function parseHtmlCatalog(response, source) {
   let selectors;
   try { selectors = JSON.parse(source.html_selectors_json || "{}"); } catch { selectors = {}; }
+  const base = source.feed_url;
   const cardSelector = cleanString(selectors.card, 180);
   const titleSelector = cleanString(selectors.title, 180);
-  if (!cardSelector || !titleSelector) throw new Error("HTML 来源必须配置 html_selectors.card 和 html_selectors.title");
+
+  // 通用模式：不需要每个站先手写 CSS 选择器。抽取目录中带封面图的游戏链接，
+  // 或者具有明确标题和详情路径的链接；绝不把普通链接猜成下载直链。
+  if (!cardSelector || !titleSelector) {
+    const records = [];
+    let current = null;
+    const hosts = parseJsonArray(source.feed_hosts_json);
+    const rewriter = new HTMLRewriter()
+      .on("a[href]", {
+        element(element) {
+          const href = absoluteUrl(element.getAttribute("href") || "", base);
+          current = { title: "", description: "", cover_url: "", source_url: href, tags: [] };
+          element.onEndTag(() => {
+            if (!current) return;
+            const title = cleanString(current.title, 200);
+            const url = safeHttpsUrl(current.source_url, true);
+            const path = url ? url.pathname : "/";
+            const ignored = /^(登录|注册|首页|更多|下一页|上一页|下载|播放|搜索)$/i.test(title);
+            if (title.length >= 2 && title.length <= 180 && !ignored && url &&
+                hostAllowed(url, hosts) && path !== "/" &&
+                (current.cover_url || /game|detail|item|play|show|\d{3,}/i.test(path))) {
+              records.push({ ...current, title });
+            }
+            current = null;
+          });
+        },
+        text(chunk) { if (current) current.title += chunk.text; }
+      })
+      .on("a img", {
+        element(element) {
+          if (!current) return;
+          const raw = element.getAttribute("data-src") || element.getAttribute("data-original") ||
+            element.getAttribute("data-lazy-src") || element.getAttribute("src") || "";
+          if (raw && !current.cover_url) current.cover_url = absoluteUrl(raw, base);
+          if (!current.title && element.getAttribute("alt")) current.title = element.getAttribute("alt");
+        }
+      });
+    await rewriter.transform(response).text();
+    const seen = new Set();
+    return records.filter((r) => {
+      const key = r.source_url;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 100).map((record) => ({
+      title: record.title,
+      description: "",
+      cover_url: record.cover_url || null,
+      category: source.kind || "未分类",
+      game_type: source.kind === "online" || source.kind === "retro" ? source.kind : "pc",
+      source_slug: source.slug,
+      source_url: record.source_url,
+      tags: [],
+      downloads: []
+    }));
+  }
+
   const records = [];
   let current = null;
   let currentTag = "";
-  const base = source.feed_url;
   const attr = (element, key, fallback) => element.getAttribute(selectors[key] || fallback || "");
   const rewriter = new HTMLRewriter()
     .on(cardSelector, {
       element(element) {
-        const record = { title: "", description: "", cover_url: "", source_url: "", download_url: "", tags: [] };
+        const record = { title: "", description: "", cover_url: "", source_url: "", tags: [] };
         current = record;
         element.onEndTag(() => {
           if (record.title.trim()) records.push(record);
@@ -402,13 +458,16 @@ async function parseHtmlCatalog(response, source) {
   const imageSelector = cleanString(selectors.image, 180);
   const linkSelector = cleanString(selectors.link, 180);
   const tagSelector = cleanString(selectors.tag, 180);
-  const downloadSelector = cleanString(selectors.download, 180);
   if (descriptionSelector) rewriter.on(descriptionSelector, {
     element(element) { if (current && selectors.description_attr) current.description = attr(element, "description_attr", ""); },
     text(chunk) { if (current && !selectors.description_attr) current.description += chunk.text; }
   });
-  if (imageSelector) rewriter.on(imageSelector, { element(element) { if (current) current.cover_url = absoluteUrl(attr(element, "image_attr", "src"), base); } });
-  if (linkSelector) rewriter.on(linkSelector, { element(element) { if (current && !current.source_url) current.source_url = absoluteUrl(attr(element, "link_attr", "href"), base); } });
+  if (imageSelector) rewriter.on(imageSelector, { element(element) {
+    if (current) current.cover_url = absoluteUrl(attr(element, "image_attr", "src"), base);
+  } });
+  if (linkSelector) rewriter.on(linkSelector, { element(element) {
+    if (current && !current.source_url) current.source_url = absoluteUrl(attr(element, "link_attr", "href"), base);
+  } });
   if (tagSelector) rewriter.on(tagSelector, {
     element(element) {
       currentTag = "";
@@ -421,19 +480,17 @@ async function parseHtmlCatalog(response, source) {
     },
     text(chunk) { if (current) currentTag += chunk.text; }
   });
-  if (downloadSelector) rewriter.on(downloadSelector, { element(element) { if (current && !current.download_url) current.download_url = absoluteUrl(attr(element, "download_attr", "href"), base); } });
-  const transformed = rewriter.transform(response);
-  // 目录页限定小体积读取；下载文件本身完全不走此解析流程。
-  const html = await transformed.text();
-  if (html.length > 5_000_000) throw new Error("HTML 目录页超过 5 MB，请使用分页 feed 或官方 API");
+  await rewriter.transform(response).text();
   return records.slice(0, 100).map((record) => ({
-    title: cleanString(record.title, 200), description: cleanString(record.description, 4000),
-    cover_url: record.cover_url || null, source_slug: source.slug,
+    title: cleanString(record.title, 200),
+    description: cleanString(record.description, 4000),
+    cover_url: record.cover_url || null,
+    category: source.kind || "未分类",
+    game_type: source.kind === "online" || source.kind === "retro" ? source.kind : "pc",
+    source_slug: source.slug,
     source_url: record.source_url || base,
     tags: record.tags,
-    downloads: record.download_url && source.download_links_authorized ? [{
-      source_slug: source.slug, url: record.download_url, file_name: `${record.title}.zip`, authorized: true
-    }] : []
+    downloads: []
   }));
 }
 
