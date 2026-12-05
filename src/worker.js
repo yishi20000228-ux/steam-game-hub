@@ -494,6 +494,24 @@ async function parseHtmlCatalog(response, source) {
   }));
 }
 
+async function parseHtmlMetadata(response, base) {
+  const meta = { description: "", cover_url: "", tags: [] };
+  const cleanMeta = (value) => cleanString(value, 4000);
+  const rewriter = new HTMLRewriter()
+    .on('meta[name="description"],meta[property="og:description"]', { element(element) {
+      if (!meta.description) meta.description = cleanMeta(element.getAttribute("content") || "");
+    } })
+    .on('meta[property="og:image"],meta[name="twitter:image"]', { element(element) {
+      if (!meta.cover_url) meta.cover_url = absoluteUrl(element.getAttribute("content") || "", base);
+    } })
+    .on('meta[name="keywords"]', { element(element) {
+      const value = cleanString(element.getAttribute("content") || "", 1000);
+      if (value) meta.tags = parseTags(value);
+    } });
+  await rewriter.transform(response).text();
+  return meta;
+}
+
 async function parseHtmlDownloads(response, base, source) {
   const hosts = parseJsonArray(source.download_hosts_json);
   if (!hosts.length || !source.download_links_authorized) return [];
@@ -529,6 +547,7 @@ async function collectFeeds(env) {
   if (!env.DB) return { collected: 0 };
   const sources = await env.DB.prepare("SELECT * FROM sources WHERE enabled=1 AND feed_url IS NOT NULL AND feed_format IS NOT NULL LIMIT 30").all();
   let collected = 0;
+  const sourceResults = [];
   for (const source of (sources.results || [])) {
     const feedUrl = safeHttpsUrl(source.feed_url);
     const feedHosts = parseJsonArray(source.feed_hosts_json);
@@ -551,24 +570,28 @@ async function collectFeeds(env) {
         items = await parseHtmlCatalog(htmlResponse, source);
         items = items.map((item) => ({ ...item, cover_source_slug: source.slug,
           play_url: (source.kind === "online" || source.kind === "retro") ? (item.source_url || null) : null,
-          embed_allowed: false }));
-        // 对目录中有限数量的详情页继续抓取真实文件链接；只接受配置白名单内的文件主机，
-        // 且来源必须显式启用 download_links_authorized。普通详情 URL 永远不会作为下载链接。
-        if (source.download_links_authorized && parseJsonArray(source.download_hosts_json).length) {
-          for (const item of items.slice(0, 20)) {
-            if (!item.source_url) continue;
-            try {
-              const detail = await fetchAllowlisted(item.source_url, feedHosts, { Accept: "text/html,application/xhtml+xml" });
-              if (!detail.ok) continue;
-              const size = Number(detail.headers.get("content-length") || 0);
-              if (size > 3_000_000) continue;
-              const detailBody = await detail.text();
-              if (detailBody.length > 3_000_000) continue;
-              const detailResponse = new Response(detailBody, { headers: { "content-type": "text/html; charset=utf-8" } });
-              item.downloads = await parseHtmlDownloads(detailResponse, item.source_url, source);
-            } catch (detailError) {
-              console.warn(`Detail page ${source.slug} failed:`, detailError.message);
+          embed_allowed: false, downloads: [] }));
+        // 详情页补充简介、封面和关键词；文件链接只从显式授权且命中下载主机白名单的页面中提取。
+        for (const item of items.slice(0, 20)) {
+          if (!item.source_url) continue;
+          try {
+            const detail = await fetchAllowlisted(item.source_url, feedHosts, { Accept: "text/html,application/xhtml+xml" });
+            if (!detail.ok) continue;
+            const size = Number(detail.headers.get("content-length") || 0);
+            if (size > 3_000_000) continue;
+            const detailBody = await detail.text();
+            if (detailBody.length > 3_000_000) continue;
+            const metadataResponse = new Response(detailBody, { headers: { "content-type": "text/html; charset=utf-8" } });
+            const metadata = await parseHtmlMetadata(metadataResponse, item.source_url);
+            if (!item.description) item.description = metadata.description;
+            if (!item.cover_url && metadata.cover_url) item.cover_url = metadata.cover_url;
+            if (!item.tags?.length) item.tags = metadata.tags;
+            if (source.download_links_authorized && parseJsonArray(source.download_hosts_json).length) {
+              const downloadResponse = new Response(detailBody, { headers: { "content-type": "text/html; charset=utf-8" } });
+              item.downloads = await parseHtmlDownloads(downloadResponse, item.source_url, source);
             }
+          } catch (detailError) {
+            console.warn(`Detail page ${source.slug} failed:`, detailError.message);
           }
         }
       }
@@ -576,11 +599,13 @@ async function collectFeeds(env) {
         sources: item.sources || [{ slug: source.slug, source_url: item.source_url || item.url || source.homepage }] }));
       const result = await importGames(env, normalized);
       collected += result.imported;
+      sourceResults.push({ slug: source.slug, status: "ok", found: items.length, imported: result.imported, skipped_downloads: result.skippedDownloads });
     } catch (error) {
+      sourceResults.push({ slug: source.slug, status: "error", error: cleanString(error.message, 300) });
       console.error(`Feed ${source.slug} failed:`, error.message);
     }
   }
-  return { collected };
+  return { collected, sources: sourceResults };
 }
 
 export default {
