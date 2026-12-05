@@ -23,7 +23,7 @@
     finally { collectButton.disabled = false; }
   });
   button.addEventListener("click", async () => {
-    output.hidden = false; output.textContent = "正在导入…"; button.disabled = true;
+    output.hidden = false; output.textContent = "正在初始化数据库并导入来源…"; button.disabled = true;
     try {
       const payload = JSON.parse(data.value);
       const response = await fetch("/api/admin/import", { method: "POST", headers: { "content-type": "application/json", "authorization": `Bearer ${token.value}` }, body: JSON.stringify(payload) });
