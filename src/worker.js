@@ -494,6 +494,37 @@ async function parseHtmlCatalog(response, source) {
   }));
 }
 
+async function parseHtmlDownloads(response, base, source) {
+  const hosts = parseJsonArray(source.download_hosts_json);
+  if (!hosts.length || !source.download_links_authorized) return [];
+  const found = [];
+  let current = null;
+  const rewriter = new HTMLRewriter().on("a[href]", {
+    element(element) {
+      current = { href: absoluteUrl(element.getAttribute("href") || "", base), label: "" };
+      element.onEndTag(() => {
+        if (!current) return;
+        const url = safeHttpsUrl(current.href);
+        if (url && hostAllowed(url, hosts)) {
+          const path = url.pathname.toLowerCase();
+          const isFile = /\\.(zip|7z|rar|001|exe|msi|iso|apk|dmg|pkg|torrent|tar|gz|bz2|xz|pdf)(?:$|\\.)/i.test(path);
+          const isDownloadRoute = /download|attachment|\\bfile\\b/i.test(path) && /下载|download|网盘|安装包|文件/i.test(current.label);
+          if (isFile || isDownloadRoute) {
+            let filename = path.split("/").filter(Boolean).pop() || "download.bin";
+            try { filename = decodeURIComponent(filename); } catch {}
+            found.push({ url: url.href, file_name: safeFilename(filename), authorized: true, source_slug: source.slug });
+          }
+        }
+        current = null;
+      });
+    },
+    text(chunk) { if (current) current.label += chunk.text; }
+  });
+  await rewriter.transform(response).text();
+  const seen = new Set();
+  return found.filter((item) => !seen.has(item.url) && seen.add(item.url)).slice(0, 5);
+}
+
 async function collectFeeds(env) {
   if (!env.DB) return { collected: 0 };
   const sources = await env.DB.prepare("SELECT * FROM sources WHERE enabled=1 AND feed_url IS NOT NULL AND feed_format IS NOT NULL LIMIT 30").all();
@@ -518,7 +549,28 @@ async function collectFeeds(env) {
       } else if (source.feed_format === "html") {
         const htmlResponse = new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } });
         items = await parseHtmlCatalog(htmlResponse, source);
-        items = items.map((item) => ({ ...item, cover_source_slug: source.slug }));
+        items = items.map((item) => ({ ...item, cover_source_slug: source.slug,
+          play_url: (source.kind === "online" || source.kind === "retro") ? (item.source_url || null) : null,
+          embed_allowed: false }));
+        // 对目录中有限数量的详情页继续抓取真实文件链接；只接受配置白名单内的文件主机，
+        // 且来源必须显式启用 download_links_authorized。普通详情 URL 永远不会作为下载链接。
+        if (source.download_links_authorized && parseJsonArray(source.download_hosts_json).length) {
+          for (const item of items.slice(0, 20)) {
+            if (!item.source_url) continue;
+            try {
+              const detail = await fetchAllowlisted(item.source_url, feedHosts, { Accept: "text/html,application/xhtml+xml" });
+              if (!detail.ok) continue;
+              const size = Number(detail.headers.get("content-length") || 0);
+              if (size > 3_000_000) continue;
+              const detailBody = await detail.text();
+              if (detailBody.length > 3_000_000) continue;
+              const detailResponse = new Response(detailBody, { headers: { "content-type": "text/html; charset=utf-8" } });
+              item.downloads = await parseHtmlDownloads(detailResponse, item.source_url, source);
+            } catch (detailError) {
+              console.warn(`Detail page ${source.slug} failed:`, detailError.message);
+            }
+          }
+        }
       }
       const normalized = items.slice(0, 100).map((item) => ({ ...item, source_slug: item.source_slug || source.slug,
         sources: item.sources || [{ slug: source.slug, source_url: item.source_url || item.url || source.homepage }] }));
