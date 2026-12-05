@@ -9,7 +9,7 @@
       if (Array.isArray(config.sources) && config.sources.length) {
         data.value = JSON.stringify({ sources: config.sources, games: [] }, null, 2);
         output.hidden = false;
-        output.textContent = "已载入 " + config.sources.length + " 个网页采集来源配置。请先点击「导入数据库」保存来源，再点击「立即运行一次采集」。";
+        output.textContent = "已载入 " + config.sources.length + " 个网页采集来源配置。点击「导入来源并立即采集」即可保存 15 个来源并开始首轮网页采集。";
       }
     })
     .catch(() => {});
