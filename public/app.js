@@ -86,17 +86,6 @@
   $("next-page").addEventListener("click", () => { page++; loadResults(); window.scrollTo({ top: 420, behavior: "smooth" }); });
   $("close-play").addEventListener("click", () => { playDialog.close(); playFrame.src = "about:blank"; });
   playDialog.addEventListener("close", () => { playFrame.src = "about:blank"; });
-  const adToggle = $("adblock-toggle");
-  function updateAdButton() {
-    const enabled = window.SGHAdblock?.isEnabled?.() ?? true;
-    adToggle.textContent = enabled ? "广告拦截：开启" : "广告拦截：关闭";
-    adToggle.classList.toggle("active", enabled);
-  }
-  adToggle.addEventListener("click", () => {
-    const enabled = window.SGHAdblock?.toggle?.();
-    updateAdButton();
-    if (enabled === false) alert("广告过滤已关闭；刷新后会重新显示页面中符合规则的广告容器。第三方在线游戏内部广告不受本开关控制。");
-  });
   renderTags();
   updateAdButton();
   loadResults();
