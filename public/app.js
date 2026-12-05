@@ -26,7 +26,7 @@
     const sources = (game.sources || []).map((name) => `<span class="source-chip">${escapeHtml(name)}</span>`).join("");
     const tags = (game.tags || []).map((tag) => `<button class="game-tag" type="button" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`).join("");
     let action = "<span class='action-btn disabled'>资源待收录</span>";
-    if (game.game_type === "online" && game.play_url) {
+    if (["online", "retro"].includes(game.game_type) && game.play_url) {
       action = game.embed_allowed
         ? `<button class="action-btn primary" type="button" data-embed="${escapeHtml(game.play_url)}" data-title="${escapeHtml(game.title)}">本页游玩</button><a class="action-btn" target="_blank" rel="noopener noreferrer" href="${escapeHtml(game.play_url)}">新窗口打开</a>`
         : `<a class="action-btn primary" target="_blank" rel="noopener noreferrer" href="${escapeHtml(game.play_url)}">开始游玩</a>`;
