@@ -1,0 +1,18 @@
+[
+  {"name":"BYRUTOR","url":"https://byrutgame.org/","domain":"byrutgame.org","category":"pc","tag":"PC 游戏","description":"PC 游戏目录。搜索通过公开网页索引跳转，下载与版权信息请以原站说明为准。"},
+  {"name":"极帅 KK 资源库","url":"https://www.xkkgame.com/category/pcgames","domain":"xkkgame.com","category":"pc","tag":"PC 游戏","description":"PC 游戏资源分类页，适合作为游戏名称和详情页的检索来源。"},
+  {"name":"GameBZK","url":"https://gamebzk.com/","domain":"gamebzk.com","category":"pc","tag":"PC 游戏","description":"游戏资源网站入口；站内页面是否可检索取决于原站开放情况。"},
+  {"name":"80Joy","url":"https://www.80joy.com/","domain":"80joy.com","category":"retro","tag":"经典游戏","description":"包含 Windows、DOS、街机和游戏机等经典游戏内容。"},
+  {"name":"卡通游戏站","url":"https://cartoongames.io/","domain":"cartoongames.io","category":"online","tag":"在线小游戏","description":"卡通主题网页游戏和系列游戏目录。"},
+  {"name":"CrazyGames","url":"https://www.crazygames.com/","domain":"crazygames.com","category":"online","tag":"在线小游戏","description":"浏览器在线游戏平台，包含动作、益智、竞速等类别。"},
+  {"name":"Poki","url":"https://poki.com/zh","domain":"poki.com","category":"online","tag":"在线小游戏","description":"中文在线小游戏目录，可通过关键词查找游戏页面。"},
+  {"name":"水果忍者网页版","url":"https://fn.heheda.top/","domain":"fn.heheda.top","category":"online","tag":"在线小游戏","description":"水果忍者网页版本入口。"},
+  {"name":"贪吃蛇在线版","url":"https://slither.com/io","domain":"slither.com","category":"online","tag":"在线小游戏","description":"Slither.io 在线贪吃蛇游戏。"},
+  {"name":"Slow Roads","url":"https://slowroads.io/","domain":"slowroads.io","category":"online","tag":"在线小游戏","description":"浏览器驾驶与放松体验。"},
+  {"name":"某音小游戏","url":"https://sq.dl999.cn/","domain":"sq.dl999.cn","category":"online","tag":"在线小游戏","description":"小游戏入口，页面与可用性以原站为准。"},
+  {"name":"小霸王其乐无穷","url":"https://www.yikm.net/","domain":"yikm.net","category":"retro","tag":"怀旧模拟器","description":"FC、街机、Flash、GBA 等怀旧游戏目录。"},
+  {"name":"Emu666","url":"https://www.emu666.com/","domain":"emu666.com","category":"retro","tag":"在线模拟器","description":"在线模拟器游戏站，支持街机、GBA、SFC、FC、DOS 等分类。"},
+  {"name":"在线 CS 1.6","url":"https://play-cs.com/","domain":"play-cs.com","category":"online","tag":"在线游戏","description":"Counter-Strike 1.6 浏览器游玩入口。"},
+  {"name":"桌游合集","url":"https://game.hullqin.cn/","domain":"game.hullqin.cn","category":"online","tag":"桌游","description":"桌面与休闲游戏集合入口。"},
+  {"name":"VMOS 云手机","url":"https://shouji.vmos.cn/","domain":"shouji.vmos.cn","category":"other","tag":"其他服务","description":"云手机服务，不属于游戏资源目录。"}
+]

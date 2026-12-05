@@ -1,0 +1,12 @@
+[
+ {"name":"赛博朋克 2077","en":"Cyberpunk 2077","category":"pc","tags":["动作","RPG","开放世界","科幻"],"image":"https://cdn.akamai.steamstatic.com/steam/apps/1091500/header.jpg","sources":["byrutgame.org","xkkgame.com","gamebzk.com"]},
+ {"name":"艾尔登法环","en":"Elden Ring","category":"pc","tags":["动作","RPG","开放世界","魂类"],"image":"https://cdn.akamai.steamstatic.com/steam/apps/1245620/header.jpg","sources":["byrutgame.org","xkkgame.com","gamebzk.com"]},
+ {"name":"星露谷物语","en":"Stardew Valley","category":"pc","tags":["模拟","经营","农场","像素"],"image":"https://cdn.akamai.steamstatic.com/steam/apps/413150/header.jpg","sources":["byrutgame.org","xkkgame.com","gamebzk.com","80joy.com"]},
+ {"name":"空洞骑士","en":"Hollow Knight","category":"pc","tags":["冒险","独立","动作","类银河恶魔城"],"image":"https://cdn.akamai.steamstatic.com/steam/apps/367520/header.jpg","sources":["byrutgame.org","xkkgame.com","gamebzk.com"]},
+ {"name":"水果忍者","en":"Fruit Ninja","category":"online","tags":["休闲","动作","在线小游戏"],"direct":"https://fn.heheda.top/","sources":["crazygames.com","poki.com","fn.heheda.top"]},
+ {"name":"贪吃蛇","en":"Slither.io","category":"online","tags":["休闲","多人","在线小游戏"],"direct":"https://slither.com/io","sources":["crazygames.com","poki.com","slither.com"]},
+ {"name":"慢速公路","en":"Slow Roads","category":"online","tags":["驾驶","模拟","休闲","在线小游戏"],"direct":"https://slowroads.io/","sources":["crazygames.com","poki.com","slowroads.io"]},
+ {"name":"反恐精英 1.6","en":"Counter-Strike 1.6","category":"online","tags":["射击","FPS","多人","在线游戏"],"direct":"https://play-cs.com/","sources":["play-cs.com","crazygames.com"]},
+ {"name":"魂斗罗","en":"Contra","category":"retro","tags":["怀旧","街机","动作","射击"],"direct":"https://www.yikm.net/","sources":["yikm.net","80joy.com"]},
+ {"name":"超级马里奥","en":"Super Mario","category":"retro","tags":["怀旧","FC","平台跳跃"],"direct":"https://www.yikm.net/","sources":["yikm.net","80joy.com"]}
+]
