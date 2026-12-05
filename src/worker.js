@@ -498,10 +498,16 @@ async function parseHtmlMetadata(response, base) {
   const meta = { description: "", cover_url: "", tags: [] };
   const cleanMeta = (value) => cleanString(value, 4000);
   const rewriter = new HTMLRewriter()
-    .on('meta[name="description"],meta[property="og:description"]', { element(element) {
+    .on('meta[name="description"]', { element(element) {
       if (!meta.description) meta.description = cleanMeta(element.getAttribute("content") || "");
     } })
-    .on('meta[property="og:image"],meta[name="twitter:image"]', { element(element) {
+    .on('meta[property="og:description"]', { element(element) {
+      if (!meta.description) meta.description = cleanMeta(element.getAttribute("content") || "");
+    } })
+    .on('meta[property="og:image"]', { element(element) {
+      if (!meta.cover_url) meta.cover_url = absoluteUrl(element.getAttribute("content") || "", base);
+    } })
+    .on('meta[name="twitter:image"]', { element(element) {
       if (!meta.cover_url) meta.cover_url = absoluteUrl(element.getAttribute("content") || "", base);
     } })
     .on('meta[name="keywords"]', { element(element) {
