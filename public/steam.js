@@ -22,7 +22,7 @@
       if (!items.length) { grid.innerHTML = '<div class="state-card">没有找到匹配游戏。</div>'; return; }
       grid.innerHTML = items.map(game => `<article class="game-card">
         <div class="cover-wrap">${game.cover ? `<img loading="lazy" src="${escapeHtml(game.cover)}" alt="${escapeHtml(game.title)}" onerror="this.remove();this.parentElement.querySelector('.cover-fallback').hidden=false">` : ""}<div class="cover-fallback" ${game.cover ? "hidden" : ""}>${escapeHtml(game.title)}</div><span class="type-label">STEAM</span></div>
-        <div class="game-info"><div class="title-row"><h3>${escapeHtml(game.title)}</h3></div>${game.price ? `<p class="game-description">${escapeHtml(game.price)}</p>` : ""}<div class="card-actions"><a class="action-btn primary" href="${escapeHtml(game.store_url)}" target="_blank" rel="noopener noreferrer">打开官方商店 ↗</a><button class="action-btn" type="button" data-copy="${escapeHtml(game.store_url)}">复制商店链接</button></div></div>
+        <div class="game-info"><div class="title-row"><h3>${escapeHtml(game.title)}</h3></div>${game.price ? `<p class="game-description">${escapeHtml(game.price)}</p>` : ""}<div class="card-actions"><a class="action-btn primary" href="/api/steam/page?url=${encodeURIComponent(game.store_url)}" target="_blank" rel="noopener noreferrer">本站代理浏览 ↗</a><a class="action-btn" href="${escapeHtml(game.store_url)}" target="_blank" rel="noopener noreferrer">官方商店 ↗</a><button class="action-btn" type="button" data-copy="${escapeHtml(game.store_url)}">复制链接</button></div></div>
       </article>`).join("");
       grid.querySelectorAll("[data-copy]").forEach(button => button.addEventListener("click", async () => {
         try { await navigator.clipboard.writeText(button.dataset.copy); button.textContent = "已复制"; }
