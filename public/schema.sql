@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS games (
   title TEXT NOT NULL,
   title_en TEXT NOT NULL DEFAULT '',
   description TEXT NOT NULL DEFAULT '',
+  instructions TEXT NOT NULL DEFAULT '',
   cover_url TEXT,
   cover_source_slug TEXT REFERENCES sources(slug),
   category TEXT NOT NULL DEFAULT '未分类',
