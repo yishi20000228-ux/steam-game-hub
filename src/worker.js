@@ -907,10 +907,13 @@ async function collectFeeds(env) {
         sources: item.sources || [{ slug: source.slug, source_url: item.source_url || item.url || source.homepage }] }));
       const result = await importGames(env, normalized);
       collected += result.imported;
+      const discoveredCount = Number(sourceResults.find((entry) => entry.slug === source.slug)?.sitemap_discovered || 0);
+      await env.DB.prepare("INSERT INTO source_collection_stats(source_slug,last_run_at,last_status,last_found,last_imported,last_discovered,last_error) VALUES (?,CURRENT_TIMESTAMP,'ok',?,?,?,NULL) ON CONFLICT(source_slug) DO UPDATE SET last_run_at=CURRENT_TIMESTAMP,last_status='ok',last_found=excluded.last_found,last_imported=excluded.last_imported,last_discovered=excluded.last_discovered,last_error=NULL").bind(source.slug,items.length,result.imported,discoveredCount).run();
       sourceResults.push({ slug: source.slug, status: "ok", found: items.length, imported: result.imported, skipped_downloads: result.skippedDownloads });
     } catch (error) {
       sourceResults.push({ slug: source.slug, status: "error", error: cleanString(error.message, 300) });
-      console.error(`Feed ${source.slug} failed:`, error.message);
+      try { await env.DB.prepare("INSERT INTO source_collection_stats(source_slug,last_run_at,last_status,last_error) VALUES (?,CURRENT_TIMESTAMP,'error',?) ON CONFLICT(source_slug) DO UPDATE SET last_run_at=CURRENT_TIMESTAMP,last_status='error',last_error=excluded.last_error").bind(source.slug,cleanString(error.message,300)).run(); } catch {}
+      console.error(\`Feed \${source.slug} failed:\`, error.message);
     }
   }
   const configured = await env.DB.prepare("SELECT COUNT(*) AS total FROM sources WHERE enabled=1").first();
@@ -951,7 +954,7 @@ export default {
       }
       if (url.pathname === "/api/sources/status" && request.method === "GET") {
         await ensureCatalogSeed(request, env);
-        const rows = await env.DB.prepare("SELECT s.slug, s.name, s.homepage, s.kind, s.enabled, CASE WHEN s.feed_url IS NOT NULL AND s.feed_format IS NOT NULL THEN 1 ELSE 0 END AS feed_configured, COUNT(DISTINCT CASE WHEN g.status='published' THEN gs.game_id END) AS game_count, MAX(gs.updated_at) AS last_game_updated FROM sources s LEFT JOIN game_sources gs ON gs.source_slug=s.slug LEFT JOIN games g ON g.id=gs.game_id GROUP BY s.slug ORDER BY s.kind, s.name").all();
+        const rows = await env.DB.prepare("SELECT s.slug, s.name, s.homepage, s.kind, s.enabled, CASE WHEN s.feed_url IS NOT NULL AND s.feed_format IS NOT NULL THEN 1 ELSE 0 END AS feed_configured, COUNT(DISTINCT CASE WHEN g.status='published' THEN gs.game_id END) AS game_count, MAX(gs.updated_at) AS last_game_updated, st.last_run_at, st.last_status, st.last_found, st.last_imported, st.last_discovered, st.last_error FROM sources s LEFT JOIN game_sources gs ON gs.source_slug=s.slug LEFT JOIN games g ON g.id=gs.game_id LEFT JOIN source_collection_stats st ON st.source_slug=s.slug GROUP BY s.slug ORDER BY s.kind, s.name").all();
         return json({ items: (rows.results || []).map((row) => ({ ...row, enabled: Boolean(row.enabled), feed_configured: Boolean(row.feed_configured), game_count: Number(row.game_count || 0) })) });
       }
       if (url.pathname.startsWith("/api/game/") && request.method === "GET") { await ensureCatalogSeed(request, env); return getGame(decodeURIComponent(url.pathname.split("/").pop()), env); }
