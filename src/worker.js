@@ -96,8 +96,8 @@ async function searchGames(request, env) {
     SELECT g.id, g.slug, g.title, g.title_en, g.description, g.cover_url, g.category, g.game_type,
       g.play_url, g.embed_allowed, g.updated_at,
       (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags,
-      (SELECT GROUP_CONCAT(DISTINCT s.name) FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND gs.source_url != s.homepage AND s.slug != 'steam' AND s.enabled=1) AS source_names,
-      (SELECT GROUP_CONCAT(s.name || '::' || gs.source_url, '|||') FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND gs.source_url != s.homepage AND s.slug != 'steam' AND s.enabled=1) AS source_links,
+      (SELECT GROUP_CONCAT(DISTINCT s.name) FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1) AS source_names,
+      (SELECT GROUP_CONCAT(s.name || '::' || gs.source_url, '|||') FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1) AS source_links,
       (SELECT COUNT(*) FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id WHERE gs.game_id=g.id AND d.status='active' AND d.is_authorized=1) AS download_count,
       (SELECT MIN(d.id) FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id WHERE gs.game_id=g.id AND d.status='active' AND d.is_authorized=1) AS first_download_id
     FROM games g WHERE ${whereSql}
@@ -145,7 +145,7 @@ async function getGame(slug, env) {
     FROM games g WHERE g.slug=? AND g.status='published'
   `).bind(slug).first();
   if (!row) return json({ error: "游戏不存在" }, 404);
-  const sourceRows = await env.DB.prepare(`SELECT s.name, s.slug, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND gs.source_url != s.homepage AND s.slug != 'steam' AND s.enabled=1 ORDER BY s.name`).bind(row.id).all();
+  const sourceRows = await env.DB.prepare(`SELECT s.name, s.slug, s.kind, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1 ORDER BY s.name`).bind(row.id).all();
   const downloadRows = await env.DB.prepare(`SELECT d.id, d.file_name, d.mime_type, d.size_bytes, s.name AS source_name FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all();
   return json({ ...row, cover: row.cover_url ? `/api/image/${row.id}` : null, tags: row.tags ? row.tags.split("|").filter(Boolean) : [], sources: sourceRows.results || [], downloads: downloadRows.results || [] });
 }
@@ -282,16 +282,16 @@ async function importGames(env, items) {
     const coverSourceSlug = cleanString(item.cover_source_slug || item.source_slug, 50).toLowerCase() || null;
     await env.DB.prepare(`INSERT INTO games (slug,title,title_en,description,cover_url,cover_source_slug,category,game_type,play_url,embed_allowed,status,updated_at)
       VALUES (?,?,?,?,?,?,?,?,?,?, 'published',CURRENT_TIMESTAMP)
-      ON CONFLICT(slug) DO UPDATE SET title=excluded.title,title_en=excluded.title_en,description=excluded.description,cover_url=excluded.cover_url,
-      cover_source_slug=excluded.cover_source_slug,category=excluded.category,game_type=excluded.game_type,play_url=excluded.play_url,
-      embed_allowed=excluded.embed_allowed,status='published',updated_at=CURRENT_TIMESTAMP`)
+      ON CONFLICT(slug) DO UPDATE SET title=CASE WHEN excluded.title!='' THEN excluded.title ELSE games.title END,title_en=COALESCE(NULLIF(excluded.title_en,''),games.title_en),description=COALESCE(NULLIF(excluded.description,''),games.description),cover_url=COALESCE(excluded.cover_url,games.cover_url),
+      cover_source_slug=COALESCE(excluded.cover_source_slug,games.cover_source_slug),category=CASE WHEN excluded.category!='未分类' THEN excluded.category ELSE games.category END,game_type=CASE WHEN games.game_type IN ('online','retro') THEN games.game_type ELSE excluded.game_type END,play_url=COALESCE(excluded.play_url,games.play_url),
+      embed_allowed=MAX(games.embed_allowed,excluded.embed_allowed),status='published',updated_at=CURRENT_TIMESTAMP`)
       .bind(slug, title, titleEn, cleanString(item.description, 5000), coverUrl?.href || null, coverSourceSlug,
         cleanString(item.category, 60) || "未分类", type,
         item.play_url ? (safeHttpsUrl(item.play_url, true)?.href || null) : null, item.embed_allowed ? 1 : 0).run();
     const game = await env.DB.prepare("SELECT id FROM games WHERE slug=?").bind(slug).first();
     if (!game) continue;
     const tags = parseTags(item.tags);
-    await env.DB.prepare("DELETE FROM game_tags WHERE game_id=?").bind(game.id).run();
+    if (tags.length) await env.DB.prepare("DELETE FROM game_tags WHERE game_id=?").bind(game.id).run();
     for (const tag of tags) {
       await env.DB.prepare("INSERT OR IGNORE INTO tags(name) VALUES (?)").bind(tag).run();
       const tagRow = await env.DB.prepare("SELECT id FROM tags WHERE name=?").bind(tag).first();
@@ -452,10 +452,10 @@ function parseRss(xml, sourceSlug) {
 function absoluteUrl(raw, base) {
   try { return new URL(raw, base).href; } catch { return ""; }
 }
-async function parseHtmlCatalog(response, source) {
+async function parseHtmlCatalog(response, source, baseOverride) {
   let selectors;
   try { selectors = JSON.parse(source.html_selectors_json || "{}"); } catch { selectors = {}; }
-  const base = source.feed_url;
+  const base = baseOverride || source.feed_url;
   const cardSelector = cleanString(selectors.card, 180);
   const titleSelector = cleanString(selectors.title, 180);
 
@@ -629,6 +629,35 @@ async function parseHtmlDownloads(response, base, source) {
   return found.filter((item) => !seen.has(item.url) && seen.add(item.url)).slice(0, 5);
 }
 
+async function findNextCatalogPage(body, source, currentUrl) {
+  let current = null;
+  let nextUrl = "";
+  const hosts = parseJsonArray(source.feed_hosts_json);
+  const response = new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } });
+  const rewriter = new HTMLRewriter().on("a[href]", {
+    element(element) {
+      current = {
+        href: absoluteUrl(element.getAttribute("href") || "", currentUrl),
+        rel: (element.getAttribute("rel") || "").toLowerCase(),
+        cls: (element.getAttribute("class") || "").toLowerCase(),
+        label: ""
+      };
+      element.onEndTag(() => {
+        if (!current || nextUrl) { current = null; return; }
+        const url = safeHttpsUrl(current.href);
+        const isNext = current.rel.split(/\\s+/).includes("next") ||
+          /(^|\\s)(next|next-page|pagination-next|older)(\\s|$)/.test(current.cls) ||
+          /下一页|下页|next|older posts/i.test(current.label);
+        if (isNext && url && hostAllowed(url, hosts) && url.href !== currentUrl) nextUrl = url.href;
+        current = null;
+      });
+    },
+    text(chunk) { if (current) current.label += chunk.text; }
+  });
+  await rewriter.transform(response).text();
+  return nextUrl;
+}
+
 async function collectFeeds(env) {
   if (!env.DB) return { collected: 0 };
   const sources = await env.DB.prepare("SELECT * FROM sources WHERE enabled=1 AND feed_url IS NOT NULL AND feed_format IS NOT NULL LIMIT 30").all();
@@ -639,49 +668,46 @@ async function collectFeeds(env) {
     const feedHosts = parseJsonArray(source.feed_hosts_json);
     if (!feedUrl || !hostAllowed(feedUrl, feedHosts)) continue;
     try {
-      const response = await fetchAllowlisted(feedUrl.href, feedHosts, { Accept: "text/html,application/xhtml+xml,application/json,application/rss+xml,application/xml,text/xml;q=0.9" });
-      if (!response.ok) continue;
-      const feedLength = Number(response.headers.get("content-length") || 0);
-      if (feedLength > 5_000_000) continue;
-      const body = await response.text();
-      if (body.length > 5_000_000) continue;
       let items = [];
-      if (source.feed_format === "json") {
-        const data = JSON.parse(body);
-        items = Array.isArray(data) ? data : (Array.isArray(data.items) ? data.items : []);
-      } else if (source.feed_format === "rss") {
-        items = parseRss(body, source.slug);
-      } else if (source.feed_format === "html") {
-        const htmlResponse = new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } });
-        items = await parseHtmlCatalog(htmlResponse, source);
-        items = items.map((item) => ({ ...item, cover_source_slug: source.slug,
-          play_url: (source.kind === "online" || source.kind === "retro") ? (item.source_url || null) : null,
-          embed_allowed: false, downloads: [] }));
-        // 详情页补充简介、封面和关键词；文件链接只从显式授权且命中下载主机白名单的页面中提取。
-        // 每个来源最多读取 1 个详情页，避免 17 个来源在 Workers Free 的子请求额度内超限。
-        for (const item of items.slice(0, 1)) {
-          if (!item.source_url) continue;
-          try {
-            const detail = await fetchAllowlisted(item.source_url, feedHosts, { Accept: "text/html,application/xhtml+xml" });
-            if (!detail.ok) continue;
-            const size = Number(detail.headers.get("content-length") || 0);
-            if (size > 3_000_000) continue;
-            const detailBody = await detail.text();
-            if (detailBody.length > 3_000_000) continue;
-            const metadataResponse = new Response(detailBody, { headers: { "content-type": "text/html; charset=utf-8" } });
-            const metadata = await parseHtmlMetadata(metadataResponse, item.source_url);
-            if (!item.description) item.description = metadata.description;
-            if (!item.cover_url && metadata.cover_url) item.cover_url = metadata.cover_url;
-            if (!item.tags?.length) item.tags = metadata.tags;
-            if (source.download_links_authorized && parseJsonArray(source.download_hosts_json).length) {
-              const downloadResponse = new Response(detailBody, { headers: { "content-type": "text/html; charset=utf-8" } });
-              item.downloads = await parseHtmlDownloads(downloadResponse, item.source_url, source);
-            }
-          } catch (detailError) {
-            console.warn(`Detail page ${source.slug} failed:`, detailError.message);
-          }
+      if (source.feed_format === "html") {
+        let pageUrl = feedUrl.href;
+        const visitedPages = new Set();
+        for (let pageIndex = 0; pageIndex < 3 && pageUrl && !visitedPages.has(pageUrl); pageIndex++) {
+          visitedPages.add(pageUrl);
+          const response = await fetchAllowlisted(pageUrl, feedHosts, { Accept: "text/html,application/xhtml+xml,application/json,application/rss+xml,application/xml,text/xml;q=0.9" });
+          if (!response.ok) break;
+          const feedLength = Number(response.headers.get("content-length") || 0);
+          if (feedLength > 5_000_000) break;
+          const body = await response.text();
+          if (body.length > 5_000_000) break;
+          const pageItems = await parseHtmlCatalog(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), source, pageUrl);
+          items.push(...pageItems.map((item) => ({ ...item, cover_source_slug: source.slug,
+            play_url: (source.kind === "online" || source.kind === "retro") ? (item.source_url || null) : null,
+            embed_allowed: false, downloads: [] })));
+          pageUrl = await findNextCatalogPage(body, source, pageUrl);
+          if (items.length >= 100) break;
+        }
+      } else {
+        const response = await fetchAllowlisted(feedUrl.href, feedHosts, { Accept: "text/html,application/xhtml+xml,application/json,application/rss+xml,application/xml,text/xml;q=0.9" });
+        if (!response.ok) continue;
+        const feedLength = Number(response.headers.get("content-length") || 0);
+        if (feedLength > 5_000_000) continue;
+        const body = await response.text();
+        if (body.length > 5_000_000) continue;
+        if (source.feed_format === "json") {
+          const data = JSON.parse(body);
+          items = Array.isArray(data) ? data : (Array.isArray(data.items) ? data.items : []);
+        } else if (source.feed_format === "rss") {
+          items = parseRss(body, source.slug);
         }
       }
+      const seenItemUrls = new Set();
+      items = items.filter((item) => {
+        const url = item.source_url || item.url || "";
+        if (!url || seenItemUrls.has(url)) return false;
+        seenItemUrls.add(url);
+        return true;
+      }).slice(0, 100);
       const normalized = items.slice(0, 100).map((item) => ({ ...item, source_slug: item.source_slug || source.slug,
         sources: item.sources || [{ slug: source.slug, source_url: item.source_url || item.url || source.homepage }] }));
       const result = await importGames(env, normalized);
