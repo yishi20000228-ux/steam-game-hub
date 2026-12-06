@@ -1,0 +1,33 @@
+name: Deploy Cloudflare Worker
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 获取仓库代码
+        uses: actions/checkout@v4
+
+      - name: 设置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 配置 Worker 管理员密钥并部署
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$ADMIN_TOKEN" ]; then
+            echo "缺少 GitHub Actions 仓库机密：CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID 或 ADMIN_TOKEN"
+            exit 1
+          fi
+          printf '%s' "$ADMIN_TOKEN" | npx --yes wrangler@4.171.0 secret put ADMIN_TOKEN --name steam-game-hub --account-id "$CLOUDFLARE_ACCOUNT_ID"
+          npx --yes wrangler@4.171.0 deploy --name steam-game-hub --account-id "$CLOUDFLARE_ACCOUNT_ID"
