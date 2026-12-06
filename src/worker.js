@@ -61,6 +61,33 @@ function parseTags(value) {
   return [...new Set(input.map((x) => cleanString(x, 32)).filter(Boolean))].slice(0, 30);
 }
 
+function inferGamePlatforms(item = {}, sourceSlug = "", catalogUrl = "") {
+  const slug = cleanString(sourceSlug || item.source_slug, 50).toLowerCase();
+  const url = String(catalogUrl || item.catalog_url || item.source_url || "");
+  let path = "";
+  try { path = new URL(url).pathname.toLowerCase(); } catch {}
+  const explicit = [
+    ...(Array.isArray(item.platforms) ? item.platforms : []),
+    item.platform, item.platform_name, item.target_platforms, item.system
+  ].filter(Boolean).join(" ").toLowerCase();
+  const text = [explicit, item.category, ...(Array.isArray(item.tags) ? item.tags : []), item.description, item.title].join(" ").toLowerCase();
+  const platforms = new Set();
+  if (slug === "vmos" || (slug === "80joy" && /\/j2me\/?(?:\?|$)/i.test(url)) ||
+      (slug === "xkkgame" && /\/category\/mobile-games(?:\/|$)/i.test(path))) platforms.add("mobile");
+  if (/android|安卓|ios|iphone|ipad|j2me|java\s*me|手机游戏|手游|移动端|mobile game/.test(text)) platforms.add("mobile");
+  if (/windows|win32|win64|pc游戏|电脑游戏|steam deck|linux|macos/.test(text)) platforms.add("pc");
+  if (/browser|web game|网页游戏|在线游戏|h5游戏/.test(text) || ["poki","crazygames","cartoongames","fruit-ninja-web","slither","slowroads","play-cs","douyin-mini","board-games"].includes(slug)) platforms.add("browser");
+  if (slug === "80joy" && !platforms.has("mobile")) platforms.add("retro");
+  if (slug === "yikm" || slug === "emu666") platforms.add("retro");
+  if (!platforms.size) {
+    if (item.game_type === "mobile") platforms.add("mobile");
+    else if (item.game_type === "online") platforms.add("browser");
+    else if (item.game_type === "retro") platforms.add("retro");
+    else platforms.add("pc");
+  }
+  return [...platforms];
+}
+
 async function getSource(env, slug) {
   return env.DB.prepare("SELECT * FROM sources WHERE slug = ? AND enabled IN (0,1)").bind(slug).first();
 }
@@ -116,7 +143,7 @@ async function searchGames(request, env, ctx) {
   const offset = (page - 1) * limit;
   const where = ["g.status = 'published'", "EXISTS (SELECT 1 FROM game_sources free_gs JOIN sources free_s ON free_s.slug=free_gs.source_slug WHERE free_gs.game_id=g.id AND free_s.slug != 'steam' AND free_s.enabled=1)"];
   const binds = [];
-  if (type === "mobile") { where.push("(g.game_type = 'mobile' OR g.category LIKE '%手机%' OR EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id AND (t.name LIKE '%手机%' OR lower(t.name) LIKE '%mobile%' OR lower(t.name) LIKE '%android%' OR t.name LIKE '%手游%')))"); }
+  if (type === "mobile") { where.push("EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='mobile')"); }
   else if (ALLOWED_GAME_TYPES.has(type)) { where.push("g.game_type = ?"); binds.push(type); }
   if (sourceSlug) { where.push("EXISTS (SELECT 1 FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND s.slug=?)"); binds.push(sourceSlug); }
   if (tag) {
@@ -355,6 +382,11 @@ async function importGames(env, items) {
     const game = await env.DB.prepare("SELECT id FROM games WHERE slug=?").bind(slug).first();
     if (!game) continue;
     const tags = parseTags(item.game_type === "mobile" ? [...(Array.isArray(item.tags) ? item.tags : parseTags(item.tags)), "手机游戏", "mobile"] : item.tags);
+    const platforms = inferGamePlatforms(item, item.source_slug, item.catalog_url);
+    for (const platform of platforms) {
+      await env.DB.prepare("INSERT OR IGNORE INTO game_platforms(game_id,platform,source_slug) VALUES (?,?,?)")
+        .bind(game.id, platform, cleanString(item.source_slug, 50).toLowerCase() || null).run();
+    }
     if (tags.length) await env.DB.prepare("DELETE FROM game_tags WHERE game_id=?").bind(game.id).run();
     for (const tag of tags) {
       await env.DB.prepare("INSERT OR IGNORE INTO tags(name) VALUES (?)").bind(tag).run();
@@ -943,7 +975,7 @@ async function collectFeeds(env, onlySourceSlug = null) {
             if (body.length > 5_000_000) break;
             const jsonItems = parseJsonCatalog(body, source, pageUrl);
             const pageItems = jsonItems.length ? jsonItems : await parseHtmlCatalog(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), source, pageUrl);
-            items.push(...pageItems.map((item) => ({ ...item, game_type: /\/j2me\/?(?:\?|$)/i.test(catalogUrl) ? "mobile" : item.game_type, cover_source_slug: source.slug,
+            items.push(...pageItems.map((item) => ({ ...item, catalog_url: catalogUrl, game_type: inferGamePlatforms(item, source.slug, catalogUrl).includes("mobile") ? "mobile" : item.game_type, cover_source_slug: source.slug,
               play_url: (source.kind === "online" || source.kind === "retro") ? (item.source_url || null) : null,
               embed_allowed: false, downloads: [] })));
             const nextPage = await findNextCatalogPage(body, source, pageUrl);
@@ -985,6 +1017,7 @@ async function collectFeeds(env, onlySourceSlug = null) {
       }
       const seenItemUrls = new Set();
       const sourceImportLimit = source.slug === "xkkgame" ? 360 : 100;
+      items = items.map((item) => ({ ...item, platforms: inferGamePlatforms(item, source.slug, item.catalog_url || item.source_url || feedUrl.href) }));
       items = items.filter((item) => {
         const url = item.source_url || item.url || "";
         if (!url || seenItemUrls.has(url)) return false;
