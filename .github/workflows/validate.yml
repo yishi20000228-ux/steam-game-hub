@@ -33,6 +33,17 @@ jobs:
           test -f dist/index.html
           test -f dist/steam.html
           test -f 'cloud-functions/api/[[default]].js'
+      - name: Build and verify public Netlify site
+        run: |
+          node --check scripts/build-netlify.mjs
+          npm run build:netlify
+          test -f dist/index.html
+          test -f dist/game.html
+          test -f dist/steam.html
+          test ! -e dist/admin.html
+          test ! -e dist/admin.js
+          test ! -e dist/import-template.json
+          grep -q 'workers.dev/api/:splat' netlify.toml
       - name: Compile EdgeOne output and validate routes
         run: |
           npm install --ignore-scripts --no-audit --no-fund
