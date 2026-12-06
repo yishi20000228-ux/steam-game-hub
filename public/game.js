@@ -4,24 +4,23 @@
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const typeNames = { pc: "PC 游戏", mobile: "手机游戏", online: "在线游玩", retro: "怀旧游戏" };
   const hostOf = (value) => { try { return new URL(value).hostname.replace(/^www\./i, ""); } catch { return "资源站"; } };
-  const proxyHref = (source) => "/api/source-proxy/" + encodeURIComponent(source.slug) + "?url=" + encodeURIComponent(source.source_url);
   const mark = (name) => esc(String(name || "G").trim().slice(0, 2).toUpperCase());
+  const frameButton = (source, mode, label) => `<button class="route-action primary" type="button" data-frame-url="${esc(source.source_url)}" data-frame-title="${esc(source.name)} · ${esc(mode === "play" ? "在线游玩" : "资源详情")}" data-frame-mode="${mode}">${label}</button>`;
   const routeCard = (source, mode) => {
     const isPlay = mode === "play";
-    const sourceUrl = esc(source.source_url);
     return `<article class="source-route-card">
       <div class="source-route-mark">${mark(source.name)}</div>
-      <div class="source-route-copy"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span><small>${isPlay ? "在线游戏入口" : "原站详情 / 资源页面"}</small></div>
+      <div class="source-route-copy"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span><small>${isPlay ? "网页游戏入口" : "资源站详情 / 下载页"}</small></div>
       <div class="source-route-actions">
-        <a class="route-action primary" href="${sourceUrl}" target="_blank" rel="noopener noreferrer">${isPlay ? "开始游玩 ↗" : "原站打开 ↗"}</a>
-        <a class="route-action secondary" href="${esc(proxyHref(source))}" target="_blank" rel="noopener noreferrer">代理中转（测试）</a>
+        ${frameButton(source, mode, isPlay ? "在本站游玩" : "本站内查看")}
+        <a class="route-action secondary" href="${esc(source.source_url)}" target="_blank" rel="noopener noreferrer">原站备用 ↗</a>
       </div>
     </article>`;
   };
   const authorizedCard = (download) => `<article class="source-route-card authorized-card">
     <div class="source-route-mark verified-mark">✓</div>
-    <div class="source-route-copy"><strong>${esc(download.source_name)}</strong><span>${esc(download.file_name)}</span><small>已授权文件入口</small></div>
-    <div class="source-route-actions"><a class="route-action primary" href="/api/download/${Number(download.id)}">下载文件 ↓</a></div>
+    <div class="source-route-copy"><strong>${esc(download.source_name)}</strong><span>${esc(download.file_name)}</span><small>本站授权文件下载</small></div>
+    <div class="source-route-actions"><a class="route-action primary" href="/api/download/${Number(download.id)}">本站下载 ↓</a></div>
   </article>`;
   const empty = (message) => `<div class="route-empty-state">${esc(message)}</div>`;
 
@@ -58,19 +57,25 @@
       ].filter(Boolean);
       const primarySource = isOnline ? (playSources[0] || sources[0]) : (authorized.length ? null : (downloadSources[0] || sources[0]));
       const heroAction = primarySource
-        ? `<a class="detail-hero-cta" href="${esc(primarySource.source_url)}" target="_blank" rel="noopener noreferrer">${isOnline ? "立即开始游玩 ↗" : "前往资源站 ↗"}</a>`
+        ? `<button type="button" class="detail-hero-cta" data-frame-url="${esc(primarySource.source_url)}" data-frame-title="${esc(game.title)}" data-frame-mode="${isOnline ? "play" : "source"}">${isOnline ? "在本站直接游玩" : "本站内查看资源"} ↗</button>`
         : (authorized[0]
-          ? `<a class="detail-hero-cta" href="/api/download/${Number(authorized[0].id)}">下载游戏 ↓</a>`
+          ? `<a class="detail-hero-cta" href="/api/download/${Number(authorized[0].id)}">本站下载游戏 ↓</a>`
           : '<a class="detail-hero-cta muted" href="#routes">查看可用路线</a>');
       const description = game.description
         ? `<p>${esc(game.description)}</p>`
-        : '<p class="description-missing">资源站暂未提供可用的文字介绍。可以通过下方原站详情入口查看完整介绍、版本说明和资源信息。</p>';
+        : '<p class="description-missing">资源站暂未提供可用的文字介绍。可以通过下方资源站页面查看完整介绍。</p>';
+      const instructions = game.instructions
+        ? `<div class="detail-instruction-body">${esc(game.instructions)}</div>`
+        : '<div class="detail-instruction-empty">暂未采集到这款游戏专属的操作说明。请先查看游戏开始画面或游戏内 Controls / 按键设置；采集到资源站提供的操作信息后会显示在这里。</div>';
       const downloadContent = [
         ...authorized.map(authorizedCard),
-        ...downloadSources.map(source => routeCard(source, "download"))
+        ...downloadSources.map(source => routeCard(source, "source"))
       ].join("");
       const playContent = playSources.map(source => routeCard(source, "play")).join("");
-      const sourceChips = sources.map(source => `<a href="${esc(source.source_url)}" target="_blank" rel="noopener noreferrer"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span></a>`).join("");
+      const fallbackPlayContent = game.play_url
+        ? `<article class="source-route-card"><div class="source-route-mark">▶</div><div class="source-route-copy"><strong>在线游玩</strong><span>${esc(hostOf(game.play_url))}</span><small>网页游戏入口</small></div><div class="source-route-actions"><button type="button" class="route-action primary" data-frame-url="${esc(game.play_url)}" data-frame-title="${esc(game.title)}" data-frame-mode="play">在本站游玩</button><a class="route-action secondary" href="${esc(game.play_url)}" target="_blank" rel="noopener noreferrer">原站备用 ↗</a></div></article>`
+        : empty("这款游戏暂时没有在线游玩入口。");
+      const sourceChips = sources.map(source => `<button type="button" data-frame-url="${esc(source.source_url)}" data-frame-title="${esc(source.name)} · ${esc(game.title)}" data-frame-mode="source"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span></button>`).join("");
 
       root.innerHTML = `
         <section class="detail-hero">
@@ -88,7 +93,7 @@
         </section>
 
         <nav class="detail-section-nav" aria-label="详情页导航">
-          <a href="#overview">游戏介绍</a><a href="#routes">下载 / 游玩路线</a><a href="#sources">收录来源</a>
+          <a href="#overview">游戏介绍</a><a href="#instructions">操作说明</a><a href="#routes">下载 / 游玩路线</a><a href="#sources">收录来源</a>
         </nav>
 
         <div class="detail-content-grid">
@@ -98,6 +103,10 @@
               <div class="detail-long-description">${description}</div>
               <div class="detail-tag-cloud">${tags || '<span class="detail-no-tags">暂无游戏标签</span>'}</div>
             </section>
+            <section id="instructions" class="detail-content-panel">
+              <div class="detail-section-heading"><div><span>HOW TO PLAY</span><h2>操作说明</h2></div></div>
+              ${instructions}
+            </section>
             <section id="sources" class="detail-content-panel">
               <div class="detail-section-heading"><div><span>AVAILABLE SOURCES</span><h2>收录来源</h2></div><b>${sources.length}</b></div>
               <div class="detail-source-grid">${sourceChips || empty("还没有采集到其他资源站的详情页。")}</div>
@@ -106,17 +115,70 @@
           <aside id="routes" class="detail-route-column">
             <section class="detail-route-panel">
               <div class="detail-section-heading"><div><span>DOWNLOAD OPTIONS</span><h2>下载路线</h2></div><b>${downloadSources.length + authorized.length}</b></div>
-              <p class="route-panel-intro">每条路线对应一个来源的真实详情页或已授权下载文件。</p>
+              <p class="route-panel-intro">优先使用本站授权下载；其他资源站详情页会在本站内嵌打开。源站禁止嵌入时可使用备用入口。</p>
               <div class="route-card-list">${downloadContent || empty("暂未采集到可用的 PC / 手机游戏下载页面。")}</div>
             </section>
             <section class="detail-route-panel">
               <div class="detail-section-heading"><div><span>PLAY ONLINE</span><h2>在线游玩</h2></div><b>${playSources.length || (game.play_url ? 1 : 0)}</b></div>
-              <p class="route-panel-intro">选择来源后打开该站对应的游戏入口。</p>
-              <div class="route-card-list">${playContent || (game.play_url ? `<article class="source-route-card"><div class="source-route-mark">▶</div><div class="source-route-copy"><strong>在线游玩</strong><span>${esc(hostOf(game.play_url))}</span><small>游戏游玩入口</small></div><div class="source-route-actions"><a class="route-action primary" href="${esc(game.play_url)}" target="_blank" rel="noopener noreferrer">开始游玩 ↗</a></div></article>` : empty("这款游戏暂时没有在线游玩入口。"))}</div>
+              <p class="route-panel-intro">点击后在当前详情页内加载游戏，不自动跳离本站。部分资源站可能禁止 iframe 嵌入。</p>
+              <div class="route-card-list">${playContent || fallbackPlayContent}</div>
             </section>
           </aside>
         </div>
+
+        <dialog class="source-viewer-dialog" id="source-viewer-dialog">
+          <header class="source-viewer-header">
+            <div class="source-viewer-heading"><strong id="source-viewer-title">游戏加载中</strong><span id="source-viewer-status">游戏在本站内加载。如果空白或被拒绝，说明资源站可能禁止嵌入。</span></div>
+            <div class="source-viewer-toolbar">
+              <a id="source-viewer-original" href="#" target="_blank" rel="noopener noreferrer">原站备用 ↗</a>
+              <button type="button" id="source-viewer-fullscreen">全屏</button>
+              <button type="button" id="source-viewer-close">关闭 ×</button>
+            </div>
+          </header>
+          <div class="source-viewer-frame-wrap">
+            <iframe id="source-viewer-frame" title="本站内游戏 / 资源站页面" loading="eager"
+              sandbox="allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-fullscreen allow-modals allow-downloads allow-popups"
+              allow="autoplay; fullscreen; gamepad; pointer-lock; clipboard-read; clipboard-write"
+              allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+          </div>
+          <p class="source-viewer-note">提示：源站可能设置禁止内嵌规则；本站不会移除或绕过对方的安全限制。遇到空白时请使用“原站备用”。</p>
+        </dialog>
       `;
+
+      const viewer = root.querySelector("#source-viewer-dialog");
+      const frame = root.querySelector("#source-viewer-frame");
+      const viewerTitle = root.querySelector("#source-viewer-title");
+      const viewerStatus = root.querySelector("#source-viewer-status");
+      const originalLink = root.querySelector("#source-viewer-original");
+      root.addEventListener("click", (event) => {
+        const trigger = event.target.closest("[data-frame-url]");
+        if (!trigger) return;
+        try {
+          const target = new URL(trigger.dataset.frameUrl, location.href);
+          if (!["https:", "http:"].includes(target.protocol) || target.username || target.password) {
+            throw new Error("游戏入口地址无效");
+          }
+          viewerTitle.textContent = trigger.dataset.frameTitle || game.title;
+          viewerStatus.textContent = trigger.dataset.frameMode === "play"
+            ? "正在本站内加载游戏；如果空白或被拒绝，说明资源站可能禁止 iframe 嵌入。"
+            : "正在本站内加载资源站详情页；如果无法显示，可使用原站备用入口。";
+          originalLink.href = target.href;
+          frame.src = target.href;
+          viewer.showModal();
+        } catch (error) {
+          viewerStatus.textContent = error.message || "无法打开这个游戏入口。";
+        }
+      });
+      root.querySelector("#source-viewer-close").addEventListener("click", () => viewer.close());
+      root.querySelector("#source-viewer-fullscreen").addEventListener("click", async () => {
+        try {
+          if (document.fullscreenElement) await document.exitFullscreen();
+          else await frame.requestFullscreen();
+        } catch {
+          viewerStatus.textContent = "浏览器未允许全屏，请使用游戏画面内的全屏按钮。";
+        }
+      });
+      viewer.addEventListener("close", () => { frame.src = "about:blank"; });
       document.title = `${game.title} · STEAM GAME HUB`;
     })
     .catch(error => {
