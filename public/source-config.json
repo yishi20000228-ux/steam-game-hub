@@ -260,7 +260,7 @@
       "homepage": "https://www.xkkgame.com/",
       "kind": "pc",
       "enabled": true,
-      "feed_url": "https://www.xkkgame.com/category/pcgames",
+      "feed_url": "https://www.xkkgame.com/",
       "feed_format": "html",
       "feed_hosts": [
         "xkkgame.com"
