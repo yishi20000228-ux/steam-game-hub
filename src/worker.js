@@ -821,9 +821,9 @@ async function collectFeeds(env) {
           items = parseRss(body, source.slug);
         }
       }
-      if (source.feed_format === "html" && items.length < 20) {
+      if (source.feed_format === "html") {
         const sitemapBatch = await collectSitemapBatch(env, source);
-        items.push(...sitemapBatch.items);
+        items.unshift(...sitemapBatch.items);
         sourceResults.push({ slug: source.slug, sitemap_discovered: sitemapBatch.discovered, sitemap_next_index: sitemapBatch.nextIndex });
       }
       const seenItemUrls = new Set();
