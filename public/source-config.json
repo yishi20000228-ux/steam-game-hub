@@ -43,7 +43,7 @@
       "homepage": "https://www.80joy.com/",
       "kind": "retro",
       "enabled": true,
-      "feed_url": "https://www.80joy.com/",
+      "feed_url": "https://www.80joy.com/windows/?c=&m=&pn=1&q=",
       "feed_format": "html",
       "feed_hosts": [
         "80joy.com"
@@ -52,7 +52,15 @@
         "80joy.com"
       ],
       "download_hosts": [],
-      "html_selectors": {},
+      "html_selectors": {
+        "catalog_urls": [
+          "https://www.80joy.com/windows/?c=&m=&pn=1&q=",
+          "https://www.80joy.com/dos/?c=&m=&pn=1&q=",
+          "https://www.80joy.com/arcade/?c=&m=&pn=1&q=",
+          "https://www.80joy.com/ps/?c=&m=&pn=1&q=",
+          "https://www.80joy.com/j2me/?c=&m=&pn=1&q="
+        ]
+      },
       "download_links_authorized": false
     },
     {
