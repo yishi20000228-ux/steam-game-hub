@@ -443,12 +443,15 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
     return new Response(rewrittenCss, { status, headers: { "content-type": contentType, "cache-control": "no-store", "x-content-type-options": "nosniff" } });
   }
   if (/^(?:text\/html|application\/xhtml\+xml)/i.test(contentType) && status >= 200 && status < 300) {
-    const proxyScript = "<script>(function(){const hosts=" + JSON.stringify(hosts) + ";const base=" + JSON.stringify(finalUrl.href) + ";const slug=" + JSON.stringify(steam ? "steam" : slug) + ";const allowed=u=>{try{const x=new URL(u,base);return hosts.some(h=>x.hostname===h||x.hostname.endsWith('.'+h))}catch{return false}};const route=u=>'/api/'+(slug==='steam'?'steam/page?url=':'source-proxy/'+encodeURIComponent(slug)+'?url=')+encodeURIComponent(new URL(u,base).href);const f=window.fetch;window.fetch=function(input,init){try{const u=typeof input==='string'?input:input.url;if(allowed(u)){const method=(init&&init.method)||(input&&input.method)||'GET';if(/^(GET|HEAD)$/i.test(method))return f.call(this,route(u),init)}}catch(e){}return f.call(this,input,init)};const xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(method,url){try{if(/^(GET|HEAD)$/i.test(method)&&allowed(url))url=route(url)}catch(e){}return xo.apply(this,[method,url,...Array.prototype.slice.call(arguments,2)])};})();</script>";
+    const proxyScript = "<script>(function(){const hosts=" + JSON.stringify(hosts) + ";const base=" + JSON.stringify(finalUrl.href) + ";const slug=" + JSON.stringify(steam ? "steam" : slug) + ";const allowed=u=>{try{const x=new URL(u,base);return hosts.some(h=>x.hostname===h||x.hostname.endsWith('.'+h))}catch{return false}};const route=u=>'/api/'+(slug==='steam'?'steam/page?url=':'source-proxy/'+encodeURIComponent(slug)+'?url=')+encodeURIComponent(new URL(u,base).href);const f=window.fetch;window.fetch=function(input,init){try{const u=typeof input==='string'?input:input.url;if(allowed(u)){const method=(init&&init.method)||(input&&input.method)||'GET';if(/^(GET|HEAD)$/i.test(method))const mapped=route(u);return f.call(this,typeof input==='string'?mapped:new Request(mapped,input),init)}}catch(e){}return f.call(this,input,init)};const xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(method,url){try{if(/^(GET|HEAD)$/i.test(method)&&allowed(url))url=route(url)}catch(e){}return xo.apply(this,[method,url,...Array.prototype.slice.call(arguments,2)])};})();</script>";
     const rewriter = new HTMLRewriter().on("*", {
       element(element) {
         for (const attr of ["href","src","action","poster","data-src","data-original","data-lazy-src"]) {
           const value = element.getAttribute(attr);
-          if (value) element.setAttribute(attr, rewriteProxyUrl(value, finalUrl.href, steam ? "steam" : slug, hosts));
+          if (value) {
+            if (attr === "action" && element.tagName === "FORM" && (element.getAttribute("method") || "get").toLowerCase() !== "get") continue;
+            element.setAttribute(attr, rewriteProxyUrl(value, finalUrl.href, steam ? "steam" : slug, hosts));
+          }
         }
         for (const attr of ["srcset","data-srcset"]) {
           const value = element.getAttribute(attr);
