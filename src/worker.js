@@ -971,8 +971,10 @@ async function collectFeeds(env, onlySourceSlug = null) {
           ? savedState.pages : (savedState && typeof savedState === "object" && !Array.isArray(savedState) ? savedState : {});
         let catalogIndex = Math.max(0, Number(savedState.catalog_index) || 0) % Math.max(1, feedUrls.length);
         const sourceBatchLimit = source.slug === "xkkgame" ? 360 : 100;
+        // Reserve room for sitemap detail pages; otherwise a full catalog batch starves sitemap URLs forever.
+        const catalogBatchLimit = source.slug === "xkkgame" ? 300 : 72;
         let processedCatalogs = 0;
-        while (processedCatalogs < feedUrls.length && items.length < sourceBatchLimit) {
+        while (processedCatalogs < feedUrls.length && items.length < catalogBatchLimit) {
           const catalogUrl = feedUrls[catalogIndex];
           let pageUrl = cursors[catalogUrl] || catalogUrl;
           const visitedPages = new Set();
@@ -991,12 +993,12 @@ async function collectFeeds(env, onlySourceSlug = null) {
               embed_allowed: false, downloads: [] })));
             const nextPage = await findNextCatalogPage(body, source, pageUrl);
             pageUrl = nextPage || catalogUrl;
-            if (items.length >= sourceBatchLimit) break;
+            if (items.length >= catalogBatchLimit) break;
           }
           cursors[catalogUrl] = pageUrl || catalogUrl;
           processedCatalogs++;
           // If this catalog still has a next page, resume it next time; otherwise rotate categories.
-          if (items.length >= sourceBatchLimit && pageUrl !== catalogUrl) break;
+          if (items.length >= catalogBatchLimit && pageUrl !== catalogUrl) break;
           catalogIndex = (catalogIndex + 1) % feedUrls.length;
         }
         await env.DB.prepare(`INSERT INTO source_crawl_state(source_slug,next_page_url,updated_at) VALUES (?,?,CURRENT_TIMESTAMP)
