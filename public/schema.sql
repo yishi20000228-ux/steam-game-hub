@@ -76,14 +76,6 @@ CREATE INDEX IF NOT EXISTS idx_game_sources_game ON game_sources(game_id);
 CREATE INDEX IF NOT EXISTS idx_downloads_source_status ON downloads(game_source_id, status, is_authorized);
 CREATE INDEX IF NOT EXISTS idx_game_tags_tag ON game_tags(tag_id, game_id);
 
-CREATE VIRTUAL TABLE IF NOT EXISTS games_fts USING fts5(
-  title,
-  title_en,
-  description,
-  tags,
-  game_id UNINDEXED,
-  tokenize = 'unicode61'
-);
 
 -- 资源站目录：默认禁用自动采集，必须在管理员导入配置中设置已授权的 feed/API 后再启用。
 INSERT OR IGNORE INTO sources (slug, name, homepage, kind, image_hosts_json, download_hosts_json) VALUES
