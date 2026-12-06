@@ -243,3 +243,26 @@ HTML 解析只读取公开列表页，限制单页 5 MB、每次最多 100 条�
 ## 需要逐站完成的工作
 
 当前 V3 已提供通用 JSON/RSS/HTML 采集器和来源配置系统，但尚未针对你列出的每个网站编造 CSS 选择器或 API 地址。需要逐站确认公开目录页面、真实 DOM/API、图片 CDN 域名、下载文件域名和许可范围后填入对应配置。这样才会得到真实的跨站索引结果，而不是假数据。
+
+## 游戏元数据自动补全
+
+新采集和已有游戏会进入持久化元数据补全队列。每分钟最多处理 2 款，避免一次性请求过多外部服务：
+
+- 优先读取每个游戏真实详情页的 Open Graph 描述、封面和关键词。
+- 配置 IGDB 凭据后，按游戏名精确匹配 IGDB，补充简介、类型、平台和封面。
+- PC 游戏可通过 Steam 商店公开接口精确匹配，补充简介、封面、类型和分类。
+- 配置 SteamGridDB API Key 后，可为仍缺少封面的游戏补充竖版封面。
+- 只填充空字段，不覆盖已有简介和封面；标签采用合并方式，不因另一个资源站缺少标签而删除旧标签。
+- 自动匹配必须是规范化名称完全一致且候选唯一；不确定的结果不会自动写入。
+- 失败任务会退避重试，避免每分钟重复请求。部分字段仍缺失的游戏会定期重试，最多 6 次。
+
+在 Cloudflare Worker 的 Settings → Variables and Secrets 中按需添加以下 Secret（不要提交到 GitHub）：
+
+- `IGDB_CLIENT_ID`
+- `IGDB_CLIENT_SECRET`
+- `STEAMGRIDDB_API_KEY`
+
+IGDB 凭据来自 Twitch Developer Console；SteamGridDB Key 可在 SteamGridDB 个人设置的 API 页面生成。没有配置这些凭据时，来源详情页提取和无需密钥的 Steam 商店匹配仍会运行。
+
+诊断接口：`GET /api/metadata/status`，返回简介、封面、标签缺失数量及补全队列状态。新表 `game_metadata_state` 会随 Worker 的数据库初始化自动创建。
+
