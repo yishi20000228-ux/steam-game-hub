@@ -913,7 +913,7 @@ async function collectFeeds(env) {
     } catch (error) {
       sourceResults.push({ slug: source.slug, status: "error", error: cleanString(error.message, 300) });
       try { await env.DB.prepare("INSERT INTO source_collection_stats(source_slug,last_run_at,last_status,last_error) VALUES (?,CURRENT_TIMESTAMP,'error',?) ON CONFLICT(source_slug) DO UPDATE SET last_run_at=CURRENT_TIMESTAMP,last_status='error',last_error=excluded.last_error").bind(source.slug,cleanString(error.message,300)).run(); } catch {}
-      console.error(\`Feed \${source.slug} failed:\`, error.message);
+      console.error("Feed " + source.slug + " failed:", error.message);
     }
   }
   const configured = await env.DB.prepare("SELECT COUNT(*) AS total FROM sources WHERE enabled=1").first();
