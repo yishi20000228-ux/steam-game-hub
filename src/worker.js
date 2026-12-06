@@ -1240,6 +1240,18 @@ async function ensureDatabaseSchema(request, env) {
     catch (error) { if (!/duplicate column name/i.test(String(error?.message || error))) throw error; }
   }
 
+  // Idempotent migration: older D1 databases may have the core catalogue tables
+  // but predate normalized platform facts. Both /api/sources initialization and
+  // /api/search depend on this table, so ensure it even when the schema fast-path passes.
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS game_platforms (
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    platform TEXT NOT NULL CHECK (platform IN ('pc','mobile','browser','retro','console')),
+    source_slug TEXT REFERENCES sources(slug),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (game_id, platform, source_slug)
+  )`).run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_game_platforms_platform_game ON game_platforms(platform, game_id)").run();
+
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS catalog_seed_state (
     id INTEGER PRIMARY KEY CHECK (id=1),
     seed_version TEXT NOT NULL DEFAULT '',
