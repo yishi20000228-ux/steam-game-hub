@@ -1246,6 +1246,32 @@ async function enrichSteamMetadata(game, env) {
   const categories = Array.isArray(data.categories) ? data.categories.map((item) => item.description).filter(Boolean) : [];
   return { description: cleanString(data.short_description || data.detailed_description || "", 5000), cover_url: cover, tags: [...genres, ...categories].slice(0,30), category: genres[0] || "", provider: "steam" };
 }
+
+async function enrichSteamGridArtwork(game, env) {
+  const apiKey = env.STEAMGRIDDB_API_KEY;
+  if (!apiKey) return null;
+  const query = cleanString(game.title_en || game.title, 100);
+  if (!query) return null;
+  const headers = { Accept: "application/json", Authorization: "Bearer " + apiKey };
+  const searchUrl = "https://www.steamgriddb.com/api/v2/search/autocomplete/" + encodeURIComponent(query);
+  const searchResponse = await fetch(searchUrl, { headers });
+  if (!searchResponse.ok) return null;
+  const searchData = await searchResponse.json();
+  const wanted = new Set([normalizeMetadataTitle(game.title),normalizeMetadataTitle(game.title_en)].filter(Boolean));
+  const exact = (Array.isArray(searchData.data) ? searchData.data : []).filter((item) => wanted.has(normalizeMetadataTitle(item.name)));
+  if (exact.length !== 1) return null;
+  const gridsUrl = new URL("https://www.steamgriddb.com/api/v2/grids/game/" + Number(exact[0].id));
+  gridsUrl.search = new URLSearchParams({ dimensions:"600x900", types:"static", nsfw:"false", humor:"false" }).toString();
+  const gridsResponse = await fetch(gridsUrl, { headers });
+  if (!gridsResponse.ok) return null;
+  const gridsData = await gridsResponse.json();
+  const artwork = (Array.isArray(gridsData.data) ? gridsData.data : []).find((item) => {
+    const url = safeHttpsUrl(item.url || "");
+    return url && hostAllowed(url,["cdn2.steamgriddb.com","cdn.steamgriddb.com"]);
+  });
+  return artwork ? { cover_url: artwork.url, provider:"steamgriddb" } : null;
+}
+
 async function enrichMissingGameMetadata(env, limit = 2) {
   const due = await env.DB.prepare("SELECT g.id,g.title,g.title_en,g.description,g.cover_url,g.category,g.game_type,(SELECT COUNT(*) FROM game_tags gt WHERE gt.game_id=g.id) AS tag_count FROM games g LEFT JOIN game_metadata_state ms ON ms.game_id=g.id WHERE g.status='published' AND (g.description='' OR g.cover_url IS NULL OR NOT EXISTS (SELECT 1 FROM game_tags gx WHERE gx.game_id=g.id)) AND (ms.game_id IS NULL OR (ms.status IN ('pending','partial','error','running') AND ms.attempts<6 AND ms.next_retry_at<=CURRENT_TIMESTAMP)) ORDER BY CASE WHEN g.description='' THEN 0 ELSE 1 END,g.id LIMIT ?").bind(Math.max(1,Math.min(5,limit))).all();
   let processed = 0;
@@ -1295,6 +1321,12 @@ async function enrichMissingGameMetadata(env, limit = 2) {
             provider ||= steam.provider;
           }
         } catch(error) { console.warn("Steam metadata enrichment failed",game.title,error?.message || error); }
+      }
+      if (!coverUrl) {
+        try {
+          const artwork=await enrichSteamGridArtwork(game,env);
+          if (artwork?.cover_url) { coverUrl=artwork.cover_url; coverSource="steam"; provider ||= artwork.provider; }
+        } catch(error) { console.warn("SteamGridDB artwork enrichment failed",game.title,error?.message || error); }
       }
       const tags=inferMetadataTags({...game,description,category:category || game.category},collectedTags,platforms);
       for (const tag of tags) {
