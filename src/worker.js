@@ -526,7 +526,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
         const style = element.getAttribute("style");
         if (style) element.setAttribute("style", style.replace(/url\((['"]?)(.*?)\1\)/gi, (match, quote, value) => 'url("' + rewriteProxyUrl(value, finalUrl.href, steam ? "steam" : slug, hosts) + '")'));
       }
-    }).on("head", { element(element) { element.append(proxyScript, { html: true }); } });
+    }).on("head", { element(element) { element.prepend(proxyScript, { html: true }); } });
     const headers = new Headers({ "content-type": contentType, "cache-control": "no-store", "x-content-type-options": "nosniff" });
     return rewriter.transform(new Response(upstream.body, { status, headers }));
   }
@@ -1624,7 +1624,7 @@ export default {
       }
       if (url.pathname === "/api/steam/search" && request.method === "GET") return steamStoreSearch(request, env, ctx);
       if (url.pathname === "/api/steam/page" && ["GET","HEAD"].includes(request.method)) return sourceSiteProxy(request, env, "steam", true);
-      if (url.pathname.startsWith("/api/source-proxy/") && ["GET","HEAD","POST","PUT","PATCH","DELETE"].includes(request.method)) return sourceSiteProxy(request, env, decodeURIComponent(url.pathname.split("/").pop()), false);
+      if (url.pathname.startsWith("/api/source-proxy/") && ["GET","HEAD","POST","PUT","PATCH","DELETE"].includes(request.method)) { await ensureCatalogSeed(request, env); return sourceSiteProxy(request, env, decodeURIComponent(url.pathname.split("/").pop()), false); }
       if (url.pathname === "/api/steam/image" && request.method === "GET") return steamImageProxy(request, ctx);
       if (url.pathname === "/api/search" && request.method === "GET") {
         try { return await searchGames(request, env, ctx); }
