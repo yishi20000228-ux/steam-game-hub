@@ -85,16 +85,7 @@ async function searchGames(request, env) {
   }
   if (q) {
     // LIKE 同时覆盖中文、英文、短词和部分词匹配，避免 FTS 对中文整句搜索漏结果。
-    const like = `%${q.replace(/[\\%_]/g, "\\  if (q) {
-    if (Array.from(q).length >= 3) {
-      where.push("g.id IN (SELECT game_id FROM games_fts WHERE games_fts MATCH ?)");
-      binds.push(`"${q.replace(/"/g, '""')}"`);
-    } else {
-      const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
-      where.push("(g.title LIKE ? ESCAPE '\\' OR g.title_en LIKE ? ESCAPE '\\' OR g.description LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id AND t.name LIKE ? ESCAPE '\\'))");
-      binds.push(like, like, like, like);
-    }
-  }")}%`;
+    const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
     where.push("(g.title LIKE ? ESCAPE '\\' OR g.title_en LIKE ? ESCAPE '\\' OR g.description LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id AND t.name LIKE ? ESCAPE '\\'))");
     binds.push(like, like, like, like);
   }
