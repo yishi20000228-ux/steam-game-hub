@@ -589,27 +589,75 @@ function parseJsonCatalog(body, source, base) {
     if (/application\/(?:ld\+)?json/i.test(match[1] || "") || /__NEXT_DATA__|__NUXT__|__APOLLO_STATE__|INITIAL_STATE/i.test(match[1] || "")) add((match[2] || "").trim());
   }
   const found=[], visited=new Set();
-  const titleKeys=["title","name","game_name","gameName","app_name","appName","displayName"];
+  const titleKeys=["title","name","game_name","gameName","app_name","appName","displayName","post_title"];
   const urlKeys=["url","link","href","source_url","sourceUrl","detail","detail_url","detailUrl","permalink","canonical_url","canonicalUrl","game_url","gameUrl"];
-  const imageKeys=["cover","cover_url","coverUrl","image","image_url","imageUrl","thumbnail","thumbnail_url","thumbnailUrl","thumb","icon","poster"];
+  const imageKeys=["cover","cover_url","coverUrl","image","image_url","imageUrl","thumbnail","thumbnail_url","thumbnailUrl","thumb","icon","poster","source_url"];
   const descKeys=["description","summary","excerpt","intro","desc"];
-  const get=(o,keys)=>{for(const k of keys)if(typeof o?.[k]==="string"&&o[k].trim())return o[k].trim();return "";};
+  const get=(o,keys)=>{
+    for(const k of keys){
+      const value=o?.[k];
+      if(typeof value==="string"&&value.trim())return value.trim();
+      if(value&&typeof value==="object"){
+        for(const nested of ["rendered","url","source_url","src","href"]){
+          if(typeof value[nested]==="string"&&value[nested].trim())return value[nested].trim();
+        }
+      }
+    }
+    return "";
+  };
   const walk=(v,d=0)=>{
     if(!v||typeof v!=="object"||d>12)return;
     if(Array.isArray(v)){for(const x of v)walk(x,d+1);return;}
     if(visited.has(v))return; visited.add(v);
     const title=cleanString(get(v,titleKeys),180), raw=get(v,urlKeys);
+    const embeddedImage = v?._embedded?.["wp:featuredmedia"]?.[0]?.source_url ||
+      v?._embedded?.["wp:featuredmedia"]?.[0]?.media_details?.sizes?.large?.source_url ||
+      v?.featured_image || v?.featuredImage || "";
+    const renderedExcerpt = v?.excerpt?.rendered || v?.content?.rendered || "";
     if(title.length>=2&&raw){
       const u=safeHttpsUrl(absoluteUrl(raw,base),true);
       if(u&&hostAllowed(u,hosts)&&u.pathname!=="/"&&!/^(首页|home|登录|注册|更多|搜索|分类|游戏大全|下载|播放|下一页|上一页)$/i.test(title)){
-        const img=get(v,imageKeys);
-        found.push({title,description:cleanString(get(v,descKeys),4000),cover_url:img?absoluteUrl(img,base):null,category:source.kind||"未分类",game_type:source.kind==="online"||source.kind==="retro"?source.kind:"pc",source_slug:source.slug,source_url:u.href,tags:[]});
+        const img=get(v,imageKeys) || embeddedImage;
+        const description = get(v,descKeys) || String(renderedExcerpt).replace(/<[^>]*>/g," ");
+        found.push({title,description:cleanString(description,4000),cover_url:img?absoluteUrl(img,base):null,category:source.kind||"未分类",game_type:source.kind==="online"||source.kind==="retro"?source.kind:"pc",source_slug:source.slug,source_url:u.href,tags:[]});
       }
     }
     for(const x of Object.values(v))if(x&&typeof x==="object")walk(x,d+1);
   };
   for(const p of payloads)walk(p);
   const seen=new Set();return found.filter(x=>!seen.has(x.source_url)&&seen.add(x.source_url)).slice(0,100);
+}
+
+
+// Discover GET-style JSON APIs referenced by page markup and first-party JS bundles.
+// This mirrors the network/API-discovery approach used by Playwright crawlers, but stays
+// inside the source host allowlist and avoids executing arbitrary site JavaScript.
+async function discoverJsonApiUrls(html, base, hosts) {
+  const candidates = new Set();
+  const add = (raw) => {
+    const value = String(raw || "").replace(/\\u002F/gi, "/").replace(/\\\//g, "/").replace(/&amp;/g, "&");
+    if (!value || value.length > 500) return;
+    const url = safeHttpsUrl(absoluteUrl(value, base));
+    if (!url || !hostAllowed(url, hosts)) return;
+    if (/\\.(?:js|css|png|jpe?g|webp|svg|woff2?)(?:$|\\?)/i.test(url.pathname)) return;
+    if (/\\/api\\/|\\/graphql(?:\\/|$)|\\/wp-json\\/|\\/ajax\\/|\\.json(?:$|\\?)/i.test(url.pathname)) candidates.add(url.href);
+  };
+  for (const match of String(html).matchAll(/<script\\b[^>]*\\bsrc=["']([^"']+)["'][^>]*>/gi)) {
+    const scriptUrl = safeHttpsUrl(absoluteUrl(match[1], base));
+    if (scriptUrl && hostAllowed(scriptUrl, hosts) && candidates.size < 20) {
+      try {
+        const response = await fetchAllowlisted(scriptUrl.href, hosts, { Accept: "application/javascript,text/javascript,*/*;q=0.5" });
+        if (response.ok) {
+          const js = await response.text();
+          if (js.length <= 2_000_000) {
+            for (const m of js.matchAll(/["']((?:https?:)?\\/\\/[^"'\\s]+|\\/[^"'\\s]{1,240})["']/g)) add(m[1]);
+          }
+        }
+      } catch {}
+    }
+  }
+  for (const m of String(html).matchAll(/["']((?:https?:)?\\/\\/[^"'\\s]+|\\/[^"'\\s]{1,240})["']/g)) add(m[1]);
+  return [...candidates].slice(0, 6);
 }
 
 async function parseHtmlCatalog(response, source, baseOverride) {
@@ -994,6 +1042,7 @@ async function collectFeeds(env, onlySourceSlug = null) {
         const sourceBatchLimit = source.slug === "xkkgame" ? 360 : 100;
         // Reserve room for sitemap detail pages; otherwise a full catalog batch starves sitemap URLs forever.
         const catalogBatchLimit = source.slug === "xkkgame" ? 300 : 72;
+        let discoveredApiUrls = [];
         let processedCatalogs = 0;
         while (processedCatalogs < feedUrls.length && items.length < catalogBatchLimit) {
           const catalogUrl = feedUrls[catalogIndex];
@@ -1007,6 +1056,7 @@ async function collectFeeds(env, onlySourceSlug = null) {
             if (feedLength > 5_000_000) break;
             const body = await response.text();
             if (body.length > 5_000_000) break;
+            if (pageIndex === 0) discoveredApiUrls = await discoverJsonApiUrls(body, pageUrl, feedHosts);
             const jsonItems = parseJsonCatalog(body, source, pageUrl);
             const pageItems = jsonItems.length ? jsonItems : await parseHtmlCatalog(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), source, pageUrl);
             items.push(...pageItems.map((item) => ({ ...item, catalog_url: catalogUrl, game_type: inferGamePlatforms(item, source.slug, catalogUrl).includes("mobile") ? "mobile" : item.game_type, cover_source_slug: source.slug,
@@ -1025,6 +1075,14 @@ async function collectFeeds(env, onlySourceSlug = null) {
         await env.DB.prepare(`INSERT INTO source_crawl_state(source_slug,next_page_url,updated_at) VALUES (?,?,CURRENT_TIMESTAMP)
           ON CONFLICT(source_slug) DO UPDATE SET next_page_url=excluded.next_page_url,updated_at=CURRENT_TIMESTAMP`)
           .bind(source.slug, JSON.stringify({ pages: cursors, catalog_index: catalogIndex })).run();
+        for (const apiUrl of discoveredApiUrls.slice(0, 4)) {
+          try {
+            const apiResponse = await fetchAllowlisted(apiUrl, feedHosts, { Accept: "application/json,text/plain,*/*;q=0.8" });
+            if (!apiResponse.ok) continue;
+            const apiBody = await apiResponse.text();
+            if (apiBody.length <= 5_000_000) items.push(...parseJsonCatalog(apiBody, source, apiUrl));
+          } catch (error) { console.warn("Discovered JSON API failed:", source.slug, apiUrl, error.message); }
+        }
         for (const rawJsonUrl of configuredJsonUrls) {
           const jsonUrl = safeHttpsUrl(rawJsonUrl);
           if (!jsonUrl || !hostAllowed(jsonUrl, feedHosts)) continue;
