@@ -29,7 +29,7 @@
       : (game.sources || []).map((name) => `<span class="source-chip">${escapeHtml(name)}</span>`).join("");
     const tags = (game.tags || []).map((tag) => `<button class="game-tag" type="button" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`).join("");
     let action = sourceLinks.length
-      ? `<a class="action-btn primary" href="${escapeHtml(sourceLinks[0].url)}" target="_blank" rel="noopener noreferrer">打开资源站</a>`
+      ? `<a class="action-btn primary" href="${escapeHtml(sourceLinks[0].url)}" target="_blank" rel="noopener noreferrer">前往资源站下载页</a>`
       : "<span class='action-btn disabled'>暂无可用下载</span>";
     if (["online", "retro"].includes(game.game_type) && game.play_url) {
       action = game.embed_allowed
@@ -40,7 +40,7 @@
     }
     const detailAction = game.external && sourceLinks.length
       ? `<a class="action-btn" href="${escapeHtml(sourceLinks[0].url)}" target="_blank" rel="noopener noreferrer">商店详情</a>`
-      : `<a class="action-btn" href="/game.html?slug=${encodeURIComponent(game.slug)}">详情</a>`;
+      : `<a class="action-btn" href="/game.html?slug=${encodeURIComponent(game.slug)}">游戏详情</a>`;
     return `<article class="game-card">
       <div class="cover-wrap">${cover}<div class="cover-fallback" ${game.cover ? "hidden" : ""}>${escapeHtml(game.title)}</div><span class="type-label">${typeLabel(game.game_type)}</span></div>
       <div class="game-info">
