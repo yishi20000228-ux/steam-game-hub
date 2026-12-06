@@ -6,7 +6,7 @@
   const apiStatus = $("api-status");
   const playDialog = $("play-dialog"), playFrame = $("play-frame");
   const popularTags = ["动作", "RPG", "射击", "冒险", "模拟", "经营", "休闲", "怀旧", "在线小游戏", "开放世界"];
-  let page = 1, total = 0, activeTag = "", debounceTimer = null;
+  let page = 1, total = 0, activeTag = "", debounceTimer = null, sourceCatalog = [];
 
   function escapeHtml(value) {
     return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -69,7 +69,18 @@
       resultsTitle.textContent = query ? `“${query}”的搜索结果` : activeTag ? `标签：${activeTag}` : "精选游戏";
       resultDescription.textContent = data.items.some((item) => item.external) ? "本地目录未命中，以下为 Steam 商店实时搜索结果。" : "来源入口可直接打开原资源站；仅在确有授权文件时显示下载按钮。";
       apiStatus.textContent = "搜索数据库已连接";
-      grid.innerHTML = data.items.length ? data.items.map(cardHtml).join("") : '<div class="state-card">暂时没有匹配结果。可以试试英文名，或点击上方资源站入口继续查找。</div>';
+      if (data.items.length) {
+        grid.innerHTML = data.items.map(cardHtml).join("");
+      } else {
+        const sourceSearchLinks = sourceCatalog.map((source) => {
+          try {
+            const domain = new URL(source.homepage).hostname.replace(/^www\\./i, "");
+            const searchUrl = "https://www.google.com/search?q=" + encodeURIComponent("site:" + domain + " " + query);
+            return `<a class="source-chip" href="${escapeHtml(searchUrl)}" target="_blank" rel="noopener noreferrer">在 ${escapeHtml(source.name)} 搜索 ↗</a>`;
+          } catch { return ""; }
+        }).join("");
+        grid.innerHTML = `<div class="state-card">暂时没有直接匹配的收录结果。你可以继续按关键词搜索已连接的资源站：<div class="source-list" style="justify-content:center;margin-top:16px">${sourceSearchLinks}</div></div>`;
+      }
       const pages = Math.max(1, Math.ceil(total / Number(data.limit || 24)));
       pagination.hidden = pages <= 1;
       $("page-label").textContent = `第 ${page} / ${pages} 页`;
@@ -98,7 +109,8 @@
       const response = await fetch("/api/sources", { headers: { Accept: "application/json" } });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
-      sourceSelect.innerHTML = `<option value="">全部来源</option>` + (data.items || []).map((source) => `<option value="${escapeHtml(source.slug)}">${escapeHtml(source.name)}</option>`).join("");
+      sourceCatalog = data.items || [];
+      sourceSelect.innerHTML = `<option value="">全部来源</option>` + sourceCatalog.map((source) => `<option value="${escapeHtml(source.slug)}">${escapeHtml(source.name)}</option>`).join("");
       const directory = $("source-directory");
       if (directory) directory.innerHTML = (data.items || []).filter((source) => /^https:\/\//i.test(source.homepage || "")).map((source) =>
         `<a class="source-chip" href="${escapeHtml(source.homepage)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.name)} ↗</a>`
@@ -110,6 +122,5 @@
   $("close-play").addEventListener("click", () => { playDialog.close(); playFrame.src = "about:blank"; });
   playDialog.addEventListener("close", () => { playFrame.src = "about:blank"; });
   renderTags();
-  loadSources();
-  loadResults();
+  loadSources().finally(() => loadResults());
 })();
