@@ -284,3 +284,10 @@ IGDB 凭据来自 Twitch Developer Console；SteamGridDB Key 可在 SteamGridDB 
 - Poki's official HTML5 SDK is hosted at `game-cdn.poki.com`; game artwork is served from `poki-cdn.com`. CrazyGames documents game build origins under `*.game-files.crazygames.com` and its SDK under `sdk.crazygames.com`. These domains are explicitly configured for proxy routing.
 - For better reachability from mainland China, attach a domain you own to the Worker through Cloudflare Workers > Settings > Domains & Routes, then test from the target networks. A custom domain may improve accessibility but is not a guarantee. Cloudflare China Network requires Enterprise, ICP-related compliance and partner onboarding; a Free `workers.dev` deployment cannot guarantee mainland connectivity.
 - Steam Store pages and metadata can be browsed through the Store proxy where Steam accepts the Worker request. Steam client/depot downloads still require Steam's authenticated CDN entitlement and are not provided by this public web proxy.
+
+
+### Steam Store page access
+
+- The Steam entry opens the internal Steam search page. Search requests are fetched server-side, and both the Steam Store homepage and individual product pages open through `/api/steam/page` on this Worker. Store HTML, Steam static assets, and allowed page requests are routed through the same-origin proxy; the browser is not sent to `store.steampowered.com` for the default action.
+- The Steam page proxy allowlist is limited to subdomains of `steampowered.com` and `steamstatic.com`. The Steam image proxy accepts Steam static CDN hosts only. This feature is for browsing Store pages; it does not proxy Steam account authentication, community services, payments, Steam client traffic, or game depot downloads.
+- Mainland China reachability still depends on whether the user's network can reach this Worker hostname. The present `workers.dev` deployment is not a guaranteed mainland access path. A domain owned by the project and tested from Mainland China is the next infrastructure step; Cloudflare China Network requires Enterprise onboarding and a valid ICP filing/license.
