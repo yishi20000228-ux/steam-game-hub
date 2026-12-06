@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS sources (
   image_hosts_json TEXT NOT NULL DEFAULT '[]',
   image_referer TEXT,
   download_hosts_json TEXT NOT NULL DEFAULT '[]',
+  proxy_hosts_json TEXT NOT NULL DEFAULT '[]',
   request_referer TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
