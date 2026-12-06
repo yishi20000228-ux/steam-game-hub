@@ -293,3 +293,28 @@ IGDB 凭据来自 Twitch Developer Console；SteamGridDB Key 可在 SteamGridDB 
 - Steam login form data and Steam Guard responses are forwarded through this project's Worker to Steam. They are not written to this project's D1 database, but the proxy is not a Steam-owned domain; users should only log in if they trust the operator and hosting path.
 - Steam Store browsing and client-installer download are not the same as downloading a game. Game search cards also include a `steam://install/{appid}` link that hands installation to an already installed local Steam client. Game depots are delivered by SteamPipe to that client. This Worker does not tunnel the Steam client's traffic or relay its authenticated depot-download protocol. Payments and third-party checkout redirects are not proxied.
 - Mainland China reachability still depends on whether the user's network can reach this Worker hostname. The present `workers.dev` deployment is not a guaranteed mainland access path. A domain owned by the project and tested from Mainland China is the next infrastructure step; Cloudflare China Network requires Enterprise onboarding and a valid ICP filing/license.
+
+
+## EdgeOne mainland access entry
+
+This repository can be deployed to EdgeOne Pages as a mainland-facing entry while keeping the existing Cloudflare Worker and D1 backend:
+
+- Static pages and assets are copied from `public/` into the EdgeOne deployment output.
+- `cloud-functions/api/[[default]].js` forwards every `/api/*` request to the existing Cloudflare Worker. HTTP response bodies remain streamed; WebSocket requests are bridged with the Node.js Cloud Function runtime.
+- The adapter sets `x-forwarded-host` and `x-forwarded-proto`, allowing the Cloudflare proxy to recognise the original EdgeOne page URL when constructing source-site Referer headers.
+- The upstream can be changed with the EdgeOne project environment variable `CLOUDFLARE_WORKER_ORIGIN`; it must be an HTTPS origin only. The current Worker URL is the default.
+- `npm run build:edgeone` creates the deployable `dist/` directory. The regular Cloudflare Worker project and its D1 database are not moved or modified by this build.
+- GitHub Actions workflow `Deploy EdgeOne China Access Layer` builds and deploys when `EDGEONE_API_TOKEN` is configured as a repository Action secret. Without that secret, the workflow reports a skipped deploy rather than claiming the site is live.
+
+### First EdgeOne deployment
+
+1. Open the **China** EdgeOne console for a Mainland-China acceleration deployment: https://console.cloud.tencent.com/edgeone/pages
+2. Complete any account verification and domain ICP filing/licensing requirements. To attach a domain to a Mainland-China or Global-including-Mainland acceleration zone, the domain must already have ICP filing.
+3. Create an EdgeOne API token in the China console. Do not paste it into source code or chat.
+4. In GitHub, open **Settings → Secrets and variables → Actions → New repository secret**, name it `EDGEONE_API_TOKEN`, and paste the token there.
+5. The next push to `main`, or a manual run of the EdgeOne deployment workflow, deploys project `steam-game-hub`.
+6. Add and verify your own domain in EdgeOne Pages **Domain Management**, then point its DNS records exactly as the console instructs.
+
+After deployment, verify `/api/health`, `/api/sources/status`, `/api/proxy/check?source=steam`, Steam search, the Steam installer download, and a real WebSocket-based online game. A successful build alone does not prove mainland connectivity or successful upstream reachability.
+
+Important: the EdgeOne entry improves the client-to-site route only when the project is deployed in an eligible mainland acceleration zone and the domain requirements are met. The API still calls the Cloudflare Worker as its backend; test EdgeOne-to-Cloudflare reachability after deployment. If that upstream route is unreliable, the next stage is moving the API runtime and D1-equivalent database to a China-region backend rather than adding more browser-side proxying.
