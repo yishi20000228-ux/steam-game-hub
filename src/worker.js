@@ -573,7 +573,7 @@ async function parseHtmlCatalog(response, source, baseOverride) {
             const ignored = /^(登录|注册|首页|更多|下一页|上一页|下载|播放|搜索)$/i.test(title);
             if (title.length >= 2 && title.length <= 180 && !ignored && url &&
                 hostAllowed(url, hosts) && path !== "/" &&
-                (current.cover_url || /(?:game|games|detail|item|play|show|archives|article|post|content)(?:[\/_-]|$)|\/\d{3,}(?:\/|\.|$)|[?&](?:id|gid|game_id)=/i.test(path + url.search))) {
+                (current.cover_url || /(?:game|games|detail|item|play|show|archives|article|post|content|g)(?:[\/_-]|$)|\/\d{3,}(?:\/|\.|$)|[?&](?:id|gid|game_id)=/i.test(path + url.search))) {
               records.push({ ...current, title });
             }
             current = null;
@@ -752,8 +752,17 @@ async function findNextCatalogPage(body, source, currentUrl) {
         });
         const currentPathPage = currentPageUrl.pathname.match(/\/page\/(\d+)\/?$/i);
         const candidatePathPage = url?.pathname.match(/\/page\/(\d+)\/?$/i);
-        const isSequentialPathPage = !!currentPathPage && !!candidatePathPage &&
+        const isSequentialWordpressPage = !!currentPathPage && !!candidatePathPage &&
           Number(candidatePathPage[1]) === Number(currentPathPage[1]) + 1;
+        // Poki (/en/all-games/2) and CrazyGames (/sitemap/games/2) use numbered paths.
+        const currentNumberedPath = currentPageUrl.pathname.match(/^(.*\/)(\d+)\/?$/);
+        const numberedPrefix = currentNumberedPath ? currentNumberedPath[1] : currentPageUrl.pathname.replace(/\/$/, "") + "/";
+        const currentNumber = currentNumberedPath ? Number(currentNumberedPath[2]) : 1;
+        const candidateNumberedPath = url?.pathname.startsWith(numberedPrefix)
+          ? url.pathname.slice(numberedPrefix.length).match(/^(\d+)\/?$/) : null;
+        const isSequentialNumberedPath = !!candidateNumberedPath &&
+          Number(candidateNumberedPath[1]) === currentNumber + 1;
+        const isSequentialPathPage = isSequentialWordpressPage || isSequentialNumberedPath;
         const isSequentialPage = isSequentialQueryPage || isSequentialPathPage;
         const isNext = isSequentialPage || current.rel.split(/\s+/).includes("next") ||
           /(^|\s)(next|next-page|pagination-next|older)(\s|$)/.test(current.cls) ||
@@ -952,7 +961,7 @@ async function collectFeeds(env, onlySourceSlug = null) {
       }
       if (source.feed_format === "html") {
         const sitemapBatch = await collectSitemapBatch(env, source);
-        items.unshift(...sitemapBatch.items);
+        items.push(...sitemapBatch.items);
         sourceResults.push({ slug: source.slug, sitemap_discovered: sitemapBatch.discovered, sitemap_next_index: sitemapBatch.nextIndex });
       }
       const seenItemUrls = new Set();
