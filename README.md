@@ -303,8 +303,8 @@ This repository can be deployed to EdgeOne Pages as a mainland-facing entry whil
 - `cloud-functions/api/[[default]].js` forwards every `/api/*` request to the existing Cloudflare Worker. HTTP response bodies remain streamed; WebSocket requests are bridged with the Node.js Cloud Function runtime.
 - The adapter sets `x-forwarded-host` and `x-forwarded-proto`, allowing the Cloudflare proxy to recognise the original EdgeOne page URL when constructing source-site Referer headers.
 - The upstream can be changed with the EdgeOne project environment variable `CLOUDFLARE_WORKER_ORIGIN`; it must be an HTTPS origin only. The current Worker URL is the default.
-- `npm run build:edgeone` creates the deployable `dist/` directory. The regular Cloudflare Worker project and its D1 database are not moved or modified by this build.
-- GitHub Actions workflow `Deploy EdgeOne China Access Layer` builds and deploys when `EDGEONE_API_TOKEN` is configured as a repository Action secret. Without that secret, the workflow reports a skipped deploy rather than claiming the site is live.
+- `npm run build:edgeone` copies the static site to `dist/`; the official EdgeOne CLI then compiles the Node.js Cloud Function into `.edgeone/cloud-functions/api-node` and places static files under `.edgeone/assets`.
+- GitHub Actions workflow `Deploy EdgeOne China Access Layer` runs `edgeone makers build`, validates the compiled function bundle and deploys the complete `.edgeone/` artifact when `EDGEONE_API_TOKEN` is configured as a repository Action secret. Without that secret, the workflow reports a skipped deploy rather than claiming the site is live.
 
 ### First EdgeOne deployment
 
