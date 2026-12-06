@@ -910,10 +910,16 @@ async function collectFeeds(env, onlySourceSlug = null) {
         const feedUrls = [...new Set([...configuredUrls.map((value) => safeHttpsUrl(value)?.href).filter(Boolean), feedUrl.href])]
           .filter((value) => { const parsed = safeHttpsUrl(value); return parsed && hostAllowed(parsed, feedHosts); });
         const crawlState = await env.DB.prepare("SELECT next_page_url FROM source_crawl_state WHERE source_slug=?").bind(source.slug).first();
-        let cursors = {};
-        try { cursors = JSON.parse(crawlState?.next_page_url || "{}"); } catch {}
-        if (!cursors || typeof cursors !== "object" || Array.isArray(cursors)) cursors = { [feedUrl.href]: crawlState?.next_page_url || feedUrl.href };
-        for (const catalogUrl of feedUrls) {
+        let savedState = {};
+        try { savedState = JSON.parse(crawlState?.next_page_url || "{}"); } catch {}
+        // Backward compatible with the earlier flat { catalogUrl: nextPageUrl } cursor format.
+        const cursors = savedState.pages && typeof savedState.pages === "object" && !Array.isArray(savedState.pages)
+          ? savedState.pages : (savedState && typeof savedState === "object" && !Array.isArray(savedState) ? savedState : {});
+        let catalogIndex = Math.max(0, Number(savedState.catalog_index) || 0) % Math.max(1, feedUrls.length);
+        const sourceBatchLimit = source.slug === "xkkgame" ? 360 : 100;
+        let processedCatalogs = 0;
+        while (processedCatalogs < feedUrls.length && items.length < sourceBatchLimit) {
+          const catalogUrl = feedUrls[catalogIndex];
           let pageUrl = cursors[catalogUrl] || catalogUrl;
           const visitedPages = new Set();
           for (let pageIndex = 0; pageIndex < 3 && pageUrl && !visitedPages.has(pageUrl); pageIndex++) {
@@ -926,21 +932,22 @@ async function collectFeeds(env, onlySourceSlug = null) {
             if (body.length > 5_000_000) break;
             const jsonItems = parseJsonCatalog(body, source, pageUrl);
             const pageItems = jsonItems.length ? jsonItems : await parseHtmlCatalog(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), source, pageUrl);
-            items.push(...pageItems.map((item) => ({ ...item, game_type: /\/j2me\/?(?:\?|$)/i.test(catalogUrl) ? "mobile" : item.game_type, cover_source_slug: source.slug,
+            items.push(...pageItems.map((item) => ({ ...item, game_type: /\\/j2me\\/?(?:\\?|$)/i.test(catalogUrl) ? "mobile" : item.game_type, cover_source_slug: source.slug,
               play_url: (source.kind === "online" || source.kind === "retro") ? (item.source_url || null) : null,
               embed_allowed: false, downloads: [] })));
             const nextPage = await findNextCatalogPage(body, source, pageUrl);
             pageUrl = nextPage || catalogUrl;
-            const sourceBatchLimit = source.slug === "xkkgame" ? 360 : 100;
             if (items.length >= sourceBatchLimit) break;
           }
           cursors[catalogUrl] = pageUrl || catalogUrl;
-          const sourceBatchLimit = source.slug === "xkkgame" ? 360 : 100;
-          if (items.length >= sourceBatchLimit) break;
+          processedCatalogs++;
+          // If this catalog still has a next page, resume it next time; otherwise rotate categories.
+          if (items.length >= sourceBatchLimit && pageUrl !== catalogUrl) break;
+          catalogIndex = (catalogIndex + 1) % feedUrls.length;
         }
         await env.DB.prepare(`INSERT INTO source_crawl_state(source_slug,next_page_url,updated_at) VALUES (?,?,CURRENT_TIMESTAMP)
           ON CONFLICT(source_slug) DO UPDATE SET next_page_url=excluded.next_page_url,updated_at=CURRENT_TIMESTAMP`)
-          .bind(source.slug, JSON.stringify(cursors)).run();
+          .bind(source.slug, JSON.stringify({ pages: cursors, catalog_index: catalogIndex })).run();
         for (const rawJsonUrl of configuredJsonUrls) {
           const jsonUrl = safeHttpsUrl(rawJsonUrl);
           if (!jsonUrl || !hostAllowed(jsonUrl, feedHosts)) continue;
