@@ -1242,7 +1242,7 @@ async function enrichSteamMetadata(game, env) {
   return { description: cleanString(data.short_description || data.detailed_description || "", 5000), cover_url: cover, tags: [...genres, ...categories].slice(0,30), category: genres[0] || "", provider: "steam" };
 }
 async function enrichMissingGameMetadata(env, limit = 2) {
-  const due = await env.DB.prepare("SELECT g.id,g.title,g.title_en,g.description,g.cover_url,g.category,g.game_type,(SELECT COUNT(*) FROM game_tags gt WHERE gt.game_id=g.id) AS tag_count FROM games g LEFT JOIN game_metadata_state ms ON ms.game_id=g.id WHERE g.status='published' AND (g.description='' OR g.cover_url IS NULL OR tag_count=0) AND (ms.game_id IS NULL OR (ms.status IN ('pending','partial','error') AND ms.attempts<6 AND ms.next_retry_at<=CURRENT_TIMESTAMP)) ORDER BY CASE WHEN g.description='' THEN 0 ELSE 1 END,g.id LIMIT ?").bind(Math.max(1,Math.min(5,limit))).all();
+  const due = await env.DB.prepare("SELECT g.id,g.title,g.title_en,g.description,g.cover_url,g.category,g.game_type,(SELECT COUNT(*) FROM game_tags gt WHERE gt.game_id=g.id) AS tag_count FROM games g LEFT JOIN game_metadata_state ms ON ms.game_id=g.id WHERE g.status='published' AND (g.description='' OR g.cover_url IS NULL OR NOT EXISTS (SELECT 1 FROM game_tags gx WHERE gx.game_id=g.id)) AND (ms.game_id IS NULL OR (ms.status IN ('pending','partial','error') AND ms.attempts<6 AND ms.next_retry_at<=CURRENT_TIMESTAMP)) ORDER BY CASE WHEN g.description='' THEN 0 ELSE 1 END,g.id LIMIT ?").bind(Math.max(1,Math.min(5,limit))).all();
   let processed = 0;
   for (const game of due.results || []) {
     const previous = await env.DB.prepare("SELECT attempts FROM game_metadata_state WHERE game_id=?").bind(game.id).first();
