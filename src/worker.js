@@ -586,7 +586,6 @@ async function importGames(env, items) {
       await env.DB.prepare("INSERT OR IGNORE INTO game_platforms(game_id,platform,source_slug) VALUES (?,?,?)")
         .bind(game.id, platform, cleanString(item.source_slug, 50).toLowerCase() || null).run();
     }
-    if (tags.length) await env.DB.prepare("DELETE FROM game_tags WHERE game_id=?").bind(game.id).run();
     for (const tag of tags) {
       await env.DB.prepare("INSERT OR IGNORE INTO tags(name) VALUES (?)").bind(tag).run();
       const tagRow = await env.DB.prepare("SELECT id FROM tags WHERE name=?").bind(tag).first();
@@ -1181,6 +1180,136 @@ async function collectSitemapBatch(env, source) {
   return { items, nextIndex, discovered: sitemapUrls.length };
 }
 
+
+function normalizeMetadataTitle(value) {
+  return String(value || "").normalize("NFKC").toLowerCase()
+    .replace(/\.(exe|zip|rar|7z)$/i, "")
+    .replace(/[\s\p{P}\p{S}_\-:：'"“”‘’（）()[\]【】]+/gu, "");
+}
+function inferMetadataTags(game, values = [], platforms = []) {
+  const tags = new Set(parseTags(values));
+  const category = cleanString(game.category, 40);
+  if (category && category !== "未分类" && !["pc","online","retro","mobile"].includes(category.toLowerCase())) tags.add(category);
+  const platformSet = new Set(platforms);
+  if (platformSet.has("mobile")) tags.add("手机游戏");
+  if (platformSet.has("browser") || game.game_type === "online") tags.add("在线游戏");
+  if (platformSet.has("retro") || game.game_type === "retro") tags.add("怀旧游戏");
+  if (platformSet.has("pc") || game.game_type === "pc") tags.add("PC游戏");
+  const text = [game.title, game.title_en, game.description, category, ...values].join(" ").toLowerCase();
+  const rules = [
+    ["动作", /动作|action|hack.?and.?slash/], ["冒险", /冒险|adventure/],
+    ["角色扮演", /\brpg\b|角色扮演|role.?playing/], ["策略", /策略|strategy|tactical/],
+    ["模拟经营", /模拟|经营|simulation|management|tycoon/], ["射击", /射击|shooter|fps|战术射击/],
+    ["竞速", /竞速|赛车|racing|driving/], ["体育", /体育|运动|sports?/],
+    ["益智", /益智|解谜|puzzle|brain.?teaser/], ["休闲", /休闲|casual/],
+    ["恐怖", /恐怖|惊悚|horror/], ["生存", /生存|survival/],
+    ["多人", /多人|multiplayer|co.?op|pvp/], ["独立游戏", /独立|indie/],
+    ["平台跳跃", /平台跳跃|platformer/], ["格斗", /格斗|fighting/],
+    ["音乐节奏", /音乐|节奏|rhythm|music game/], ["开放世界", /开放世界|open.?world/],
+    ["沙盒", /沙盒|sandbox/], ["卡牌", /卡牌|card game|deck.?builder/]
+  ];
+  for (const [tag, pattern] of rules) if (pattern.test(text)) tags.add(tag);
+  return [...tags].filter(Boolean).slice(0, 30);
+}
+async function enrichSteamMetadata(game, env) {
+  if (game.game_type !== "pc") return null;
+  const query = cleanString(game.title_en || game.title, 100);
+  if (!query) return null;
+  const searchUrl = new URL("https://store.steampowered.com/api/storesearch/");
+  searchUrl.search = new URLSearchParams({ term: query, l: "schinese", cc: "cn" }).toString();
+  const searchResponse = await fetch(searchUrl, { headers: { Accept: "application/json", "User-Agent": "SteamGameHub/1.0" } });
+  if (!searchResponse.ok) return null;
+  const searchData = await searchResponse.json();
+  const wanted = new Set([normalizeMetadataTitle(game.title), normalizeMetadataTitle(game.title_en)].filter(Boolean));
+  const exact = (Array.isArray(searchData.items) ? searchData.items : []).filter((item) => wanted.has(normalizeMetadataTitle(item.name)));
+  if (exact.length !== 1) return null;
+  const appId = Number(exact[0].id);
+  if (!Number.isSafeInteger(appId) || appId <= 0) return null;
+  const detailUrl = new URL("https://store.steampowered.com/api/appdetails");
+  detailUrl.search = new URLSearchParams({ appids: String(appId), l: "schinese", cc: "cn" }).toString();
+  const detailResponse = await fetch(detailUrl, { headers: { Accept: "application/json", "User-Agent": "SteamGameHub/1.0" } });
+  if (!detailResponse.ok) return null;
+  const detailJson = await detailResponse.json();
+  const entry = detailJson[String(appId)];
+  if (!entry?.success || !entry.data) return null;
+  const data = entry.data;
+  const steamSource = await getSource(env, "steam");
+  const image = safeHttpsUrl(data.header_image || "");
+  const imageHosts = steamSource ? parseJsonArray(steamSource.image_hosts_json) : ["cdn.akamai.steamstatic.com","cdn.cloudflare.steamstatic.com","shared.akamai.steamstatic.com"];
+  const cover = image && hostAllowed(image, imageHosts) ? image.href : null;
+  const genres = Array.isArray(data.genres) ? data.genres.map((item) => item.description).filter(Boolean) : [];
+  const categories = Array.isArray(data.categories) ? data.categories.map((item) => item.description).filter(Boolean) : [];
+  return { description: cleanString(data.short_description || data.detailed_description || "", 5000), cover_url: cover, tags: [...genres, ...categories].slice(0,30), category: genres[0] || "", provider: "steam" };
+}
+async function enrichMissingGameMetadata(env, limit = 2) {
+  const due = await env.DB.prepare("SELECT g.id,g.title,g.title_en,g.description,g.cover_url,g.category,g.game_type,(SELECT COUNT(*) FROM game_tags gt WHERE gt.game_id=g.id) AS tag_count FROM games g LEFT JOIN game_metadata_state ms ON ms.game_id=g.id WHERE g.status='published' AND (g.description='' OR g.cover_url IS NULL OR tag_count=0) AND (ms.game_id IS NULL OR (ms.status IN ('pending','partial','error') AND ms.attempts<6 AND ms.next_retry_at<=CURRENT_TIMESTAMP)) ORDER BY CASE WHEN g.description='' THEN 0 ELSE 1 END,g.id LIMIT ?").bind(Math.max(1,Math.min(5,limit))).all();
+  let processed = 0;
+  for (const game of due.results || []) {
+    const previous = await env.DB.prepare("SELECT attempts FROM game_metadata_state WHERE game_id=?").bind(game.id).first();
+    const nextAttempt = Number(previous?.attempts || 0) + 1;
+    await env.DB.prepare("INSERT INTO game_metadata_state(game_id,attempts,status,next_retry_at,updated_at) VALUES (?,?,'running',datetime('now','+15 minutes'),CURRENT_TIMESTAMP) ON CONFLICT(game_id) DO UPDATE SET attempts=excluded.attempts,status='running',next_retry_at=excluded.next_retry_at,updated_at=CURRENT_TIMESTAMP,last_error=NULL").bind(game.id,nextAttempt).run();
+    try {
+      let description = game.description || "";
+      let coverUrl = game.cover_url || null;
+      let coverSource = null;
+      let provider = null;
+      let category = "";
+      const collectedTags = [];
+      const platformRows = await env.DB.prepare("SELECT platform FROM game_platforms WHERE game_id=?").bind(game.id).all();
+      const platforms = (platformRows.results || []).map((row) => row.platform);
+      const sourceRows = await env.DB.prepare("SELECT s.slug,s.feed_hosts_json,s.image_hosts_json,gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND s.enabled=1 AND gs.source_url!=s.homepage ORDER BY s.slug LIMIT 3").bind(game.id).all();
+      for (const source of sourceRows.results || []) {
+        if (description && coverUrl && collectedTags.length) break;
+        try {
+          const page = safeHttpsUrl(source.source_url);
+          const feedHosts = parseJsonArray(source.feed_hosts_json);
+          if (!page || !hostAllowed(page,feedHosts)) continue;
+          const response = await fetchAllowlisted(page.href,feedHosts,{Accept:"text/html,application/xhtml+xml"});
+          if (!response.ok) continue;
+          const size = Number(response.headers.get("content-length") || 0);
+          if (size > 1500000) continue;
+          const body = await response.text();
+          if (body.length > 1500000) continue;
+          const meta = await parseHtmlMetadata(new Response(body,{headers:{"content-type":"text/html; charset=utf-8"}}),page.href);
+          if (!description && meta.description) { description=meta.description; provider=source.slug; }
+          if (!coverUrl && meta.cover_url) {
+            const image=safeHttpsUrl(meta.cover_url);
+            if (image && hostAllowed(image,parseJsonArray(source.image_hosts_json))) { coverUrl=image.href; coverSource=source.slug; provider ||= source.slug; }
+          }
+          collectedTags.push(...(meta.tags || []));
+        } catch(error) { console.warn("Metadata source detail failed",source.slug,error?.message || error); }
+      }
+      if ((!description || !coverUrl || !collectedTags.length) && game.game_type==="pc") {
+        try {
+          const steam=await enrichSteamMetadata(game,env);
+          if (steam) {
+            if (!description && steam.description) description=steam.description;
+            if (!coverUrl && steam.cover_url) { coverUrl=steam.cover_url; coverSource="steam"; }
+            collectedTags.push(...steam.tags);
+            category ||= steam.category;
+            provider ||= steam.provider;
+          }
+        } catch(error) { console.warn("Steam metadata enrichment failed",game.title,error?.message || error); }
+      }
+      const tags=inferMetadataTags({...game,description,category:category || game.category},collectedTags,platforms);
+      for (const tag of tags) {
+        await env.DB.prepare("INSERT OR IGNORE INTO tags(name) VALUES (?)").bind(tag).run();
+        const tagRow=await env.DB.prepare("SELECT id FROM tags WHERE name=?").bind(tag).first();
+        if (tagRow) await env.DB.prepare("INSERT OR IGNORE INTO game_tags(game_id,tag_id) VALUES (?,?)").bind(game.id,tagRow.id).run();
+      }
+      await env.DB.prepare("UPDATE games SET description=CASE WHEN description='' AND ?!='' THEN ? ELSE description END,cover_url=COALESCE(cover_url,?),cover_source_slug=CASE WHEN cover_url IS NULL AND ? IS NOT NULL THEN ? ELSE cover_source_slug END,category=CASE WHEN category='未分类' AND ?!='' THEN ? ELSE category END,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(description,description,coverUrl,coverSource,coverSource,category,category,game.id).run();
+      const refreshed=await env.DB.prepare("SELECT description,cover_url,(SELECT COUNT(*) FROM game_tags WHERE game_id=?) AS tag_count FROM games WHERE id=?").bind(game.id,game.id).first();
+      const complete=Boolean(refreshed?.description && refreshed?.cover_url && Number(refreshed?.tag_count || 0)>0);
+      await env.DB.prepare("UPDATE game_metadata_state SET status=?,provider=?,match_confidence=?,next_retry_at='9999-12-31 23:59:59',last_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE game_id=?").bind(complete?"complete":"partial",provider,provider==="steam"?1:null,game.id).run();
+      processed++;
+    } catch(error) {
+      await env.DB.prepare("UPDATE game_metadata_state SET status='error',next_retry_at=datetime('now',?),last_error=?,updated_at=CURRENT_TIMESTAMP WHERE game_id=?").bind(nextAttempt>=5?"+30 days":"+1 day",cleanString(error?.message || String(error),300),game.id).run();
+      console.warn("Game metadata enrichment failed",game.id,error?.message || error);
+    }
+  }
+  return {processed};
+}
+
 async function collectFeeds(env, onlySourceSlug = null) {
   if (!env.DB) return { collected: 0 };
   const sources = onlySourceSlug
@@ -1347,6 +1476,12 @@ export default {
         const rows = await env.DB.prepare("SELECT slug,name,homepage,kind,enabled FROM sources ORDER BY kind,name").all();
         return json({ items: rows.results || [] });
       }
+      if (url.pathname === "/api/metadata/status" && request.method === "GET") {
+        await ensureCatalogSeed(request, env);
+        const row = await env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN description='' THEN 1 ELSE 0 END) AS missing_description,SUM(CASE WHEN cover_url IS NULL THEN 1 ELSE 0 END) AS missing_cover,SUM(CASE WHEN NOT EXISTS (SELECT 1 FROM game_tags gt WHERE gt.game_id=games.id) THEN 1 ELSE 0 END) AS missing_tags FROM games WHERE status='published'").first();
+        const states = await env.DB.prepare("SELECT status,COUNT(*) AS total FROM game_metadata_state GROUP BY status").all();
+        return json({ ...row, states: states.results || [] });
+      }
       if (url.pathname === "/api/sources/status" && request.method === "GET") {
         await ensureCatalogSeed(request, env);
         const rows = await env.DB.prepare("SELECT s.slug, s.name, s.homepage, s.kind, s.enabled, CASE WHEN s.feed_url IS NOT NULL AND s.feed_format IS NOT NULL THEN 1 ELSE 0 END AS feed_configured, COUNT(DISTINCT CASE WHEN g.status='published' THEN gs.game_id END) AS game_count, MAX(gs.updated_at) AS last_game_updated, st.last_run_at, st.last_status, st.last_found, st.last_imported, st.last_discovered, st.last_error FROM sources s LEFT JOIN game_sources gs ON gs.source_slug=s.slug LEFT JOIN games g ON g.id=gs.game_id LEFT JOIN source_collection_stats st ON st.source_slug=s.slug GROUP BY s.slug ORDER BY s.kind, s.name").all();
@@ -1369,6 +1504,7 @@ export default {
       const seedRequest = new Request("https://steam-game-hub.internal/");
       await ensureCatalogSeed(seedRequest, env);
       await scheduleLiveCollection(env, ctx, { background: false });
+      await enrichMissingGameMetadata(env, 2);
     })().catch((error) => {
       console.error("Scheduled collection dispatch failed:", error?.stack || error);
     }));
