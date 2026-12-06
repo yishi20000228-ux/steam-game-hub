@@ -474,6 +474,17 @@ async function ensureCatalogSeed(request, env) {
     const config = await response.json();
     for (const source of (Array.isArray(config.sources) ? config.sources : [])) await upsertSource(env, source);
     await importGames(env, STARTER_GAMES);
+    // Backfill platform facts for records collected before the normalized platform table existed.
+    await env.DB.prepare(`
+      INSERT OR IGNORE INTO game_platforms(game_id, platform, source_slug)
+      SELECT DISTINCT g.id, 'mobile', gs.source_slug
+      FROM games g JOIN game_sources gs ON gs.game_id=g.id
+      WHERE gs.source_slug='vmos'
+         OR (gs.source_slug='80joy' AND lower(gs.source_url) LIKE '%/j2me%')
+         OR g.category LIKE '%手机%'
+         OR EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id=gt.tag_id
+                    WHERE gt.game_id=g.id AND (lower(t.name) LIKE '%mobile%' OR lower(t.name) LIKE '%android%' OR t.name LIKE '%手机%' OR t.name LIKE '%手游%'))
+    `).run();
   })();
   try { await catalogInitialization; }
   catch (error) { catalogInitialization = null; throw error; }
