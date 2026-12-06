@@ -41,6 +41,7 @@ jobs:
           test -f dist/arcade/pacman/index.html
           test -f dist/arcade/LICENSE
           test -f dist/arcade/ATTRIBUTION.md
+          test -f dist/arcade/catalog.json
           test ! -e dist/admin.html
           test ! -e dist/admin.js
           test -f 'cloud-functions/api/[[default]].js'

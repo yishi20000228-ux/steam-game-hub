@@ -76,6 +76,39 @@
       </div>
     </article>`;
   }
+  let localArcadeCatalogPromise = null;
+  async function getLocalArcadeCatalog() {
+    if (!localArcadeCatalogPromise) {
+      localArcadeCatalogPromise = fetch("/arcade/catalog.json", { headers: { Accept: "application/json" } })
+        .then(async response => response.ok ? response.json() : [])
+        .then(data => Array.isArray(data) ? data : [])
+        .catch(() => []);
+    }
+    return localArcadeCatalogPromise;
+  }
+  async function renderLocalArcadeResults(query) {
+    const catalogue = await getLocalArcadeCatalog();
+    if (!catalogue.length) return false;
+    const normalizedQuery = String(query || "").toLowerCase();
+    const filtered = catalogue.filter(game => {
+      const haystack = [game.title, game.title_en, game.description, ...(game.tags || [])].join(" ").toLowerCase();
+      return (!normalizedQuery || haystack.includes(normalizedQuery)) && (!activeTag || (game.tags || []).includes(activeTag));
+    });
+    total = filtered.length;
+    const pageSize = 24;
+    const pages = Math.max(1, Math.ceil(total / pageSize));
+    const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
+    resultCount.textContent = `${total} 款本站在线游戏`;
+    resultsTitle.textContent = query ? `“${query}”的本站在线游戏` : activeTag ? `标签：${activeTag}` : "本站 HTML5 在线游戏";
+    resultDescription.textContent = "这些游戏文件由本站直接提供，不需要跳转第三方网页。";
+    apiStatus.textContent = "已载入本站自托管游戏目录";
+    grid.innerHTML = visible.length ? visible.map(cardHtml).join("") : '<div class="state-card">没有匹配的本站在线游戏。</div>';
+    pagination.hidden = pages <= 1;
+    $("page-label").textContent = `第 ${page} / ${pages} 页`;
+    $("prev-page").disabled = page <= 1;
+    $("next-page").disabled = page >= pages;
+    return true;
+  }
   async function loadResults() {
     const query = input.value.trim();
     const params = new URLSearchParams({ q: query, page: String(page), limit: "24" });
@@ -91,13 +124,20 @@
       const data = await response.json();
       if (requestId !== searchRequestId) return;
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      let displayItems = Array.isArray(data.items) ? data.items : [];
+      if (typeSelect.value === "online" && !displayItems.length) {
+        const renderedLocal = await renderLocalArcadeResults(query);
+        if (renderedLocal) return;
+      }
       total = Number(data.total || 0);
       resultCount.textContent = `${total} 款游戏`;
       resultsTitle.textContent = query ? `“${query}”的搜索结果` : activeTag ? `标签：${activeTag}` : "精选游戏";
       resultDescription.textContent = "覆盖已接入的免费游戏资源站；Steam 商店保持独立，不混入此处的免费资源搜索结果。";
       apiStatus.textContent = "搜索数据库已连接";
-      if (Array.isArray(data.items) && data.items.length) {
-        grid.innerHTML = data.items.map(cardHtml).join("");
+      if (displayItems.length) {
+        grid.innerHTML = displayItems.map(cardHtml).join("");
+      } else if (typeSelect.value === "online") {
+        grid.innerHTML = '<div class="state-card">暂时没有可在本站内游玩的在线游戏。该分类不会提供外部跳转入口。</div>';
       } else {
         const sourceSearchLinks = sourceCatalog.map((source) => {
           try {
@@ -115,6 +155,7 @@
       $("next-page").disabled = page >= pages;
     } catch (error) {
       if (error.name === "AbortError" || requestId !== searchRequestId) return;
+      if (typeSelect.value === "online" && await renderLocalArcadeResults(query)) return;
       apiStatus.textContent = "数据库连接失败";
       grid.innerHTML = `<div class="state-card">搜索失败：${escapeHtml(error.message)}<br>请确认 D1 已创建、绑定并执行数据库初始化。</div>`;
       resultCount.textContent = "暂不可用";

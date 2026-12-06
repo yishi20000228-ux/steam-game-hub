@@ -46,6 +46,12 @@
   fetch(`/api/game/${encodeURIComponent(slug)}`, { headers: { Accept: "application/json" } })
     .then(async (response) => {
       const data = await response.json();
+      if (!response.ok && slug.startsWith("arcadia-")) {
+        const localResponse = await fetch("/arcade/catalog.json", { headers: { Accept: "application/json" } });
+        const localItems = localResponse.ok ? await localResponse.json() : [];
+        const localGame = Array.isArray(localItems) ? localItems.find(item => item.slug === slug) : null;
+        if (localGame) return { ...localGame, cover: null, platforms: ["browser"], sources: [], downloads: [] };
+      }
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
       return data;
     })
