@@ -135,6 +135,9 @@ async function searchGames(request, env, ctx) {
   await ensureCatalogSeed(request, env);
   await scheduleLiveCollection(env, ctx);
   const url = new URL(request.url);
+  const cacheKey = new Request(url.toString(), { method: "GET" });
+  const cached = await caches.default.match(cacheKey);
+  if (cached) return cached;
   const q = cleanString(url.searchParams.get("q"), 100);
   const tag = cleanString(url.searchParams.get("tag"), 40);
   const type = cleanString(url.searchParams.get("type"), 10);
@@ -207,7 +210,9 @@ async function searchGames(request, env, ctx) {
       }
     } catch (error) { console.warn("Steam search fallback failed:", error.message); }
   }
-  return json({ items: finalItems, page, limit, total: finalTotal, query: q, tag, type });
+  const response = json({ items: finalItems, page, limit, total: finalTotal, query: q, tag, type }, 200, { "cache-control": "public, max-age=20" });
+  ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
+  return response;
 }
 
 async function getGame(slug, env) {
@@ -2030,8 +2035,13 @@ export default {
       }
       if (url.pathname === "/api/sources" && request.method === "GET") {
         await ensureCatalogSeed(request, env);
+        const cacheKey = new Request(url.toString(), { method: "GET" });
+        const cached = await caches.default.match(cacheKey);
+        if (cached) return cached;
         const rows = await env.DB.prepare("SELECT slug,name,homepage,kind,enabled FROM sources ORDER BY kind,name").all();
-        return json({ items: rows.results || [] });
+        const response = json({ items: rows.results || [] }, 200, { "cache-control": "public, max-age=300" });
+        ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
+        return response;
       }
       if (url.pathname === "/api/proxy/check" && request.method === "GET") return proxyDiagnostics(request, env);
       if (url.pathname === "/api/metadata/status" && request.method === "GET") {
