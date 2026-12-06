@@ -1,9 +1,10 @@
 {
-  "name": "steam-game-hub-edgeone",
+  "name": "steam-game-hub",
   "private": true,
   "type": "module",
   "scripts": {
-    "build:edgeone": "node scripts/build-edgeone.mjs"
+    "build:edgeone": "node scripts/build-edgeone.mjs",
+    "build:netlify": "node scripts/build-netlify.mjs"
   },
   "dependencies": {
     "ws": "^8.18.3"
