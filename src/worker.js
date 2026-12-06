@@ -148,8 +148,9 @@ async function searchGames(request, env, ctx) {
   const binds = [];
   if (type === "mobile") { where.push("EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='mobile')"); }
   else if (type === "pc") { where.push("(g.game_type='pc' OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='pc'))"); }
-  else if (type === "online") { where.push("(g.game_type='online' OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='browser'))"); }
+  else if (type === "online") { where.push("(g.embed_allowed=1 AND g.play_url IS NOT NULL AND (g.game_type IN ('online','retro') OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='browser')))"); }
   else if (ALLOWED_GAME_TYPES.has(type)) { where.push("g.game_type = ?"); binds.push(type); }
+  else { where.push("(g.game_type NOT IN ('online','retro') OR (g.embed_allowed=1 AND g.play_url IS NOT NULL))"); }
   if (sourceSlug) { where.push("EXISTS (SELECT 1 FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND s.slug=?)"); binds.push(sourceSlug); }
   if (tag) {
     where.push("EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id = gt.tag_id WHERE gt.game_id = g.id AND lower(t.name) = lower(?))");
