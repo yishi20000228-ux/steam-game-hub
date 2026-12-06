@@ -672,7 +672,11 @@ async function findNextCatalogPage(body, source, currentUrl) {
       element.onEndTag(() => {
         if (!current || nextUrl) { current = null; return; }
         const url = safeHttpsUrl(current.href);
-        const isNext = current.rel.split(/\\s+/).includes("next") ||
+        const pageParam = new URL(currentUrl).searchParams.get("pn");
+        const candidateParam = url?.searchParams.get("pn");
+        const isSequentialPage = pageParam !== null && candidateParam !== null &&
+          Number(candidateParam) === Number(pageParam) + 1;
+        const isNext = isSequentialPage || current.rel.split(/\\s+/).includes("next") ||
           /(^|\\s)(next|next-page|pagination-next|older)(\\s|$)/.test(current.cls) ||
           /下一页|下页|next|older posts/i.test(current.label);
         if (isNext && url && hostAllowed(url, hosts) && url.href !== currentUrl) nextUrl = url.href;
