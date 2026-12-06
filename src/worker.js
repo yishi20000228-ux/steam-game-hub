@@ -358,7 +358,7 @@ async function steamImageProxy(request, ctx) {
   if (!raw || raw.length > 2048) return text("Steam 图片地址无效", 400);
   const target = safeHttpsUrl(raw);
   const hosts = ["cdn.akamai.steamstatic.com", "cdn.cloudflare.steamstatic.com", "shared.akamai.steamstatic.com"];
-  if (!target || !hostAllowed(target, hosts) || !/^\\/(?:steam|public|store_item_assets)\\//i.test(target.pathname)) {
+  if (!target || !hostAllowed(target, hosts) || !/^\/(?:steam|public|store_item_assets)\//i.test(target.pathname)) {
     return text("图片地址不在 Steam CDN 白名单中", 403);
   }
   const cacheKey = new Request(`https://cache.local/api/steam/image?url=${encodeURIComponent(target.href)}`);
