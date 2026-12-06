@@ -122,5 +122,6 @@
   $("close-play").addEventListener("click", () => { playDialog.close(); playFrame.src = "about:blank"; });
   playDialog.addEventListener("close", () => { playFrame.src = "about:blank"; });
   renderTags();
-  loadSources().finally(() => loadResults());
+  // Search results no longer wait for the independent source directory request.
+  Promise.allSettled([loadSources(), loadResults()]);
 })();
