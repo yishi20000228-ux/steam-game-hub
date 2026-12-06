@@ -697,20 +697,42 @@ export default {
     const url = new URL(request.url);
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-origin": url.origin, "access-control-allow-methods": "GET,POST,HEAD,OPTIONS", "access-control-allow-headers": "content-type,authorization,range,if-range" } });
-    if (!env.DB && !["/api/health"].includes(url.pathname)) return json({ error: "D1 数据库尚未绑定，请先完成数据库配置" }, 503);
-    if (url.pathname === "/api/health") return json({ ok: true, database: Boolean(env.DB), version: "3.0.0" });
-    if (url.pathname === "/api/search" && request.method === "GET") return searchGames(request, env);
-    if (url.pathname === "/api/sources" && request.method === "GET") {
-      await ensureCatalogSeed(request, env);
-      const rows = await env.DB.prepare("SELECT slug,name,homepage,kind,enabled FROM sources ORDER BY kind,name").all();
-      return json({ items: rows.results || [] });
+    try {
+      if (!env.DB && url.pathname !== "/api/health") return json({ error: "D1 数据库尚未绑定，请先完成数据库配置" }, 503);
+      if (url.pathname === "/api/health") {
+        if (!env.DB) return json({ ok: false, database: false, schema: false, error: "D1 binding DB missing" }, 503);
+        try {
+          await ensureCatalogSeed(request, env);
+          const check = await env.DB.prepare("SELECT COUNT(*) AS total FROM games WHERE status='published'").first();
+          const sources = await env.DB.prepare("SELECT COUNT(*) AS total FROM sources").first();
+          return json({ ok: true, database: true, schema: true, games: Number(check?.total || 0), sources: Number(sources?.total || 0), version: "3.0.0" });
+        } catch (error) {
+          console.error("Health/schema initialization failed:", error?.stack || error);
+          return json({ ok: false, database: true, schema: false, error: cleanString(error?.message || String(error), 500), version: "3.0.0" }, 500);
+        }
+      }
+      if (url.pathname === "/api/search" && request.method === "GET") {
+        try { return await searchGames(request, env); }
+        catch (error) {
+          console.error("Search failed:", error?.stack || error);
+          return json({ error: "搜索或数据库初始化失败", details: cleanString(error?.message || String(error), 500) }, 500);
+        }
+      }
+      if (url.pathname === "/api/sources" && request.method === "GET") {
+        await ensureCatalogSeed(request, env);
+        const rows = await env.DB.prepare("SELECT slug,name,homepage,kind,enabled FROM sources ORDER BY kind,name").all();
+        return json({ items: rows.results || [] });
+      }
+      if (url.pathname.startsWith("/api/game/") && request.method === "GET") { await ensureCatalogSeed(request, env); return getGame(decodeURIComponent(url.pathname.split("/").pop()), env); }
+      if (url.pathname.startsWith("/api/image/") && request.method === "GET") return imageProxy(Number(url.pathname.split("/").pop()), env, ctx);
+      if (url.pathname.startsWith("/api/download/") && request.method === "GET") return downloadProxy(request, Number(url.pathname.split("/").pop()), env);
+      if (url.pathname === "/api/admin/import" && request.method === "POST") return adminImport(request, env);
+      if (url.pathname === "/api/admin/collect" && request.method === "POST") return adminCollect(request, env);
+      return json({ error: "API 路由不存在" }, 404);
+    } catch (error) {
+      console.error("API request failed:", error?.stack || error);
+      return json({ error: "API 请求失败", details: cleanString(error?.message || String(error), 500) }, 500);
     }
-    if (url.pathname.startsWith("/api/game/") && request.method === "GET") { await ensureCatalogSeed(request, env); return getGame(decodeURIComponent(url.pathname.split("/").pop()), env); }
-    if (url.pathname.startsWith("/api/image/") && request.method === "GET") return imageProxy(Number(url.pathname.split("/").pop()), env, ctx);
-    if (url.pathname.startsWith("/api/download/") && request.method === "GET") return downloadProxy(request, Number(url.pathname.split("/").pop()), env);
-    if (url.pathname === "/api/admin/import" && request.method === "POST") return adminImport(request, env);
-    if (url.pathname === "/api/admin/collect" && request.method === "POST") return adminCollect(request, env);
-    return json({ error: "API 路由不存在" }, 404);
   },
   async scheduled(controller, env, ctx) {
     ctx.waitUntil(collectFeeds(env).then((result) => console.log("Feed collection complete", result)));
