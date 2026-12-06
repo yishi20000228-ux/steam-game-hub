@@ -395,6 +395,8 @@ async function proxyWebSocket(request, target, hosts) {
   const client = pair[0];
   const server = pair[1];
   const remote = upstream.webSocket;
+  server.binaryType = "arraybuffer";
+  remote.binaryType = "arraybuffer";
   server.accept({ allowHalfOpen: true });
   remote.accept({ allowHalfOpen: true });
   const forward = (from, to) => {
@@ -406,7 +408,7 @@ async function proxyWebSocket(request, target, hosts) {
       if (to.readyState === WebSocket.OPEN || to.readyState === WebSocket.CONNECTING) {
         try {
           const code = event.code >= 1000 && event.code < 5000 && ![1004,1005,1006,1015].includes(event.code) ? event.code : 1000;
-          to.close(code, cleanString(event.reason, 100));
+          to.close(code);
         } catch { try { to.close(); } catch {} }
       }
     });
