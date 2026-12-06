@@ -437,15 +437,19 @@ function rewriteProxySetCookie(cookie, responseHost, proxyPath, hosts) {
   if (!attributes.some((attribute) => /^secure$/i.test(attribute))) attributes.push("Secure");
   return proxyCookiePrefix(domain) + originalName + "=" + value + "; " + attributes.join("; ");
 }
-function appendProxyCookies(outputHeaders, upstreamHeaders, targetHost, proxyPath, hosts) {
+function readProxySetCookies(headers, host) {
   let cookies = [];
-  if (typeof upstreamHeaders.getSetCookie === "function") cookies = upstreamHeaders.getSetCookie();
+  if (typeof headers.getSetCookie === "function") cookies = headers.getSetCookie();
   else {
-    const value = upstreamHeaders.get("set-cookie");
+    const value = headers.get("set-cookie");
     if (value) cookies = [value];
   }
-  for (const cookie of cookies) {
-    const rewritten = rewriteProxySetCookie(cookie, targetHost, proxyPath, hosts);
+  return cookies.map((cookie) => ({ cookie, host }));
+}
+function appendProxyCookies(outputHeaders, upstreamHeaders, targetHost, proxyPath, hosts, earlierCookies = []) {
+  const cookies = [...earlierCookies, ...readProxySetCookies(upstreamHeaders, targetHost)];
+  for (const item of cookies) {
+    const rewritten = rewriteProxySetCookie(item.cookie, item.host, proxyPath, hosts);
     if (rewritten) outputHeaders.append("Set-Cookie", rewritten);
   }
 }
@@ -700,7 +704,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
   const target = proxyTargetUrl(raw, true);
   let hosts = [];
   let sourceHomepage = "";
-  if (steam) hosts = ["steampowered.com", "steamstatic.com"];
+  if (steam) hosts = ["steampowered.com", "steamstatic.com", "steamcommunity.com", "steam-chat.com", "help.steampowered.com"];
   else {
     if (!/^[a-z0-9-]{1,60}$/.test(slug || "")) return text("资源站标识无效", 400);
     const source = await env.DB.prepare("SELECT slug,enabled,homepage,feed_hosts_json,image_hosts_json,download_hosts_json,proxy_hosts_json FROM sources WHERE slug=?").bind(slug).first();
@@ -738,6 +742,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
   let method = request.method;
   let finalUrl = target;
   let upstream;
+  const redirectCookies = [];
   try {
     for (let hop = 0; hop <= 4; hop++) {
       if (!safeHttpsUrl(finalUrl.href, true) || !hostAllowed(finalUrl, hosts)) return text("资源站跳转到了未授权域名，已阻止", 403);
@@ -748,6 +753,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
       }
       upstream = await fetch(finalUrl.href, init);
       if (![301,302,303,307,308].includes(upstream.status)) break;
+      redirectCookies.push(...readProxySetCookies(upstream.headers, finalUrl.hostname));
       const location = upstream.headers.get("location");
       if (!location || hop === 4) return text("资源站重定向次数过多", 502);
       const nextUrl = new URL(location, finalUrl);
@@ -772,7 +778,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
       const value = upstream.headers.get(key); if (value) headers.set(key, value);
     }
     headers.set("cache-control", "private, no-store");
-    appendProxyCookies(headers, upstream.headers, finalUrl.hostname, steam ? "/api/steam/page" : "/api/source-proxy/" + encodeURIComponent(slug), hosts);
+    appendProxyCookies(headers, upstream.headers, finalUrl.hostname, proxyPath, hosts, redirectCookies);
     return new Response(null, { status, headers });
   }
   if (/^text\/css/i.test(contentType) && status >= 200 && status < 300) {
@@ -783,7 +789,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
       .replace(/url\((['"]?)(.*?)\1\)/gi, (match, quote, value) => 'url("' + rewriteProxyUrl(value, finalUrl.href, proxySlug, hosts) + '")')
       .replace(/@import\s+(['"])(.*?)\1/gi, (match, quote, value) => '@import "' + rewriteProxyUrl(value, finalUrl.href, proxySlug, hosts) + '"');
     const cssHeaders = new Headers({ "content-type": contentType, "cache-control": "no-store", "x-content-type-options": "nosniff" });
-    appendProxyCookies(cssHeaders, upstream.headers, finalUrl.hostname, steam ? "/api/steam/page" : "/api/source-proxy/" + encodeURIComponent(slug), hosts);
+    appendProxyCookies(cssHeaders, upstream.headers, finalUrl.hostname, proxyPath, hosts, redirectCookies);
     return new Response(rewrittenCss, { status, headers: cssHeaders });
   }
   if (/^(?:text\/html|application\/xhtml\+xml)/i.test(contentType) && status >= 200 && status < 300) {
@@ -813,7 +819,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
   }
   headers.set("cache-control", "private, no-store");
   headers.set("x-content-type-options", "nosniff");
-  appendProxyCookies(headers, upstream.headers, finalUrl.hostname, proxyPath, hosts);
+  appendProxyCookies(headers, upstream.headers, finalUrl.hostname, proxyPath, hosts, redirectCookies);
   return new Response(upstream.body, { status, headers });
 }
 async function steamImageProxy(request, ctx) {
