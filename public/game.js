@@ -11,9 +11,9 @@
     const authorizedDownloads = (g.downloads || []).map(d =>
       `<a class="detail-route authorized" href="/api/download/${Number(d.id)}"><span><b>${esc(d.source_name)}</b><small>${esc(d.file_name)} · 已授权文件</small></span><strong>下载 ↓</strong></a>`).join("");
     const downloadRoutes = downloadSources.map(s =>
-      `<a class="detail-route" href="${esc(s.source_url)}" target="_blank" rel="noopener noreferrer"><span><b>${esc(s.name)}</b><small>资源站游戏详情 / 下载页面</small></span><strong>前往 ↗</strong></a>`).join("");
+      `<div class="detail-route-group"><a class="detail-route" href="/api/source-proxy/${encodeURIComponent(s.slug)}?url=${encodeURIComponent(s.source_url)}"><span><b>${esc(s.name)}</b><small>本站代理访问（实验性）</small></span><strong>代理打开 ↗</strong></a><a class="detail-route" href="${esc(s.source_url)}" target="_blank" rel="noopener noreferrer"><span><b>${esc(s.name)}</b><small>原站直连 / 下载页面</small></span><strong>原站 ↗</strong></a></div>`).join("");
     const playRoutes = playSources.map(s =>
-      `<a class="detail-route play" href="${esc(s.source_url)}" target="_blank" rel="noopener noreferrer"><span><b>${esc(s.name)}</b><small>该来源的在线游玩入口</small></span><strong>开始游玩 ▶</strong></a>`).join("");
+      `<div class="detail-route-group"><a class="detail-route play" href="/api/source-proxy/${encodeURIComponent(s.slug)}?url=${encodeURIComponent(s.source_url)}"><span><b>${esc(s.name)}</b><small>本站代理访问（实验性）</small></span><strong>代理游玩 ↗</strong></a><a class="detail-route" href="${esc(s.source_url)}" target="_blank" rel="noopener noreferrer"><span><b>${esc(s.name)}</b><small>原站直连游玩入口</small></span><strong>原站 ↗</strong></a></div>`).join("");
     const playFallback = !playRoutes && g.play_url ? `<a class="detail-route play" href="${esc(g.play_url)}" target="_blank" rel="noopener noreferrer"><span><b>在线游玩</b><small>游戏官方游玩入口</small></span><strong>开始游玩 ▶</strong></a>` : "";
     const tags = (g.tags || []).map(t => `<span class="detail-tag">${esc(t)}</span>`).join("");
     const cover = g.cover ? `<img src="${esc(g.cover)}" alt="${esc(g.title)}">` : '<div class="detail-cover-fallback">GAME</div>';
