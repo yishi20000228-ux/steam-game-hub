@@ -75,7 +75,7 @@ async function scheduleLiveCollection(env, ctx) {
       locked_until=excluded.locked_until,
       next_allowed_at=excluded.next_allowed_at
     WHERE collection_control.locked_until < CURRENT_TIMESTAMP
-      AND collection_control.next_allowed_at < CURRENT_TIMESTAMP
+      AND collection_control.next_allowed_at <= CURRENT_TIMESTAMP
     RETURNING id
   `).first();
   if (!lease) return false;
