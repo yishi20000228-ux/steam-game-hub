@@ -71,25 +71,29 @@ function parseTags(value) {
 
 function inferGamePlatforms(item = {}, sourceSlug = "", catalogUrl = "") {
   const slug = cleanString(sourceSlug || item.source_slug, 50).toLowerCase();
-  const url = String(catalogUrl || item.catalog_url || item.source_url || "");
-  let path = "";
-  try { path = new URL(url).pathname.toLowerCase(); } catch {}
-  const explicit = [
-    ...(Array.isArray(item.platforms) ? item.platforms : []),
-    item.platform, item.platform_name, item.target_platforms, item.system
+  const urls = [catalogUrl, item.catalog_url, item.source_url, item.url, item.download_url, item.file_url, item.apk_url,
+    ...(Array.isArray(item.downloads) ? item.downloads.flatMap(d => [d.url, d.file_url, d.file_name, d.filename, d.mime_type]) : []),
+    item.file_name, item.filename, item.file_type, item.mime_type].filter(Boolean).map(String);
+  const text = [
+    ...(Array.isArray(item.platforms) ? item.platforms : []), item.platform, item.platform_name,
+    item.target_platforms, item.system, item.category, ...(Array.isArray(item.tags) ? item.tags : []),
+    item.description, item.title, item.package_name, item.android_package, item.manifest,
+    item.archive_contents, item.inner_files, item.file_list, ...urls
   ].filter(Boolean).join(" ").toLowerCase();
-  const text = [explicit, item.category, ...(Array.isArray(item.tags) ? item.tags : []), item.description, item.title].join(" ").toLowerCase();
+  const directAndroidFile = /\\.(?:apk|xapk|apkm|apks)(?:$|[?#])/i.test(urls.join(" "));
+  const archiveHasAndroidPayload = /\\.(?:zip|7z|rar)(?:$|[?#])/i.test(urls.join(" ")) &&
+    /(?:\\.apk(?:\\b|$)|androidmanifest\\.xml|lib\\/(?:armeabi|arm64|x86)|\\bobb\\b|\\bapks?\\b)/i.test(text);
   const platforms = new Set();
-  if (slug === "vmos" || (slug === "80joy" && /\/j2me\/?(?:\?|$)/i.test(url)) ||
-      (slug === "xkkgame" && /\/category\/mobile-games(?:\/|$)/i.test(path))) platforms.add("mobile");
-  if (/android|安卓|ios|iphone|ipad|j2me|java\s*me|手机游戏|手游|移动端|mobile game/.test(text)) platforms.add("mobile");
+  if (directAndroidFile || archiveHasAndroidPayload || slug === "vmos" ||
+      (slug === "80joy" && /\\/j2me\\/?(?:\\?|$)/i.test(urls.join(" "))) ||
+      (slug === "xkkgame" && /\\/category\\/mobile-games(?:\\/|$)/i.test(urls.join(" ")))) platforms.add("mobile");
+  if (/android|安卓|ios|iphone|ipad|j2me|java\\s*me|手机游戏|手游|移动端|mobile game|\\bgoogle play\\b|\\bapk\\b|\\bxapk\\b|\\bapkm\\b|\\bapks\\b/.test(text)) platforms.add("mobile");
   if (/windows|win32|win64|pc游戏|电脑游戏|steam deck|linux|macos/.test(text)) platforms.add("pc");
   if (/browser|web game|网页游戏|在线游戏|h5游戏/.test(text) || ["poki","crazygames","cartoongames","fruit-ninja-web","slither","slowroads","play-cs","douyin-mini","board-games"].includes(slug)) platforms.add("browser");
   if (slug === "80joy" && !platforms.has("mobile")) platforms.add("retro");
   if (slug === "yikm" || slug === "emu666") platforms.add("retro");
   if (!platforms.size) {
-    if (item.game_type === "mobile") platforms.add("mobile");
-    else if (item.game_type === "online") platforms.add("browser");
+    if (item.game_type === "online") platforms.add("browser");
     else if (item.game_type === "retro") platforms.add("retro");
     else platforms.add("pc");
   }
@@ -976,8 +980,9 @@ async function importGames(env, items) {
         normalizePlayUrl(item.play_url), item.embed_allowed ? 1 : 0).run();
     const game = await env.DB.prepare("SELECT id FROM games WHERE slug=?").bind(slug).first();
     if (!game) continue;
-    const tags = parseTags(item.game_type === "mobile" ? [...(Array.isArray(item.tags) ? item.tags : parseTags(item.tags)), "手机游戏", "mobile"] : item.tags);
-    const platforms = inferGamePlatforms(item, item.source_slug, item.catalog_url);
+    const platforms = inferGamePlatforms(item, item.source_slug, item.catalog_url || item.source_url);
+    const rawTags = Array.isArray(item.tags) ? item.tags : parseTags(item.tags);
+    const tags = parseTags(platforms.includes("mobile") ? [...rawTags, "手机游戏", "Android"] : rawTags);
     for (const platform of platforms) {
       await env.DB.prepare("INSERT OR IGNORE INTO game_platforms(game_id,platform,source_slug) VALUES (?,?,?)")
         .bind(game.id, platform, cleanString(item.source_slug, 50).toLowerCase() || null).run();
@@ -1805,7 +1810,7 @@ async function collectSitemapBatch(env, source) {
     return { items: [], nextIndex: 0, discovered: 0 };
   }
   const start = Number(state?.next_index || 0) % sitemapUrls.length;
-  const batch = sitemapUrls.slice(start, start + 8);
+  const batch = sitemapUrls.slice(start, start + 24);
   const items = [];
   for (const pageUrl of batch) {
     try {
@@ -2089,7 +2094,7 @@ async function collectFeeds(env, onlySourceSlug = null) {
         let catalogIndex = Math.max(0, Number(savedState.catalog_index) || 0) % Math.max(1, feedUrls.length);
         const sourceBatchLimit = source.slug === "xkkgame" ? 360 : 100;
         // Reserve room for sitemap detail pages; otherwise a full catalog batch starves sitemap URLs forever.
-        const catalogBatchLimit = source.slug === "xkkgame" ? 120 : 72;
+        const catalogBatchLimit = source.slug === "xkkgame" ? 180 : 120;
         let discoveredApiUrls = [];
         let apiDiscoveryAttempted = false;
         let processedCatalogs = 0;
