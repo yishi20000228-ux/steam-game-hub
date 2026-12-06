@@ -67,7 +67,7 @@
       total = Number(data.total || 0);
       resultCount.textContent = `${total} 款游戏`;
       resultsTitle.textContent = query ? `“${query}”的搜索结果` : activeTag ? `标签：${activeTag}` : "精选游戏";
-      resultDescription.textContent = data.items.some((item) => item.external) ? "本地目录未命中，以下为 Steam 商店实时搜索结果。" : "来源入口可直接打开原资源站；仅在确有授权文件时显示下载按钮。";
+      resultDescription.textContent = data.items.some((item) => item.external) ? "本地目录未命中，以下为 Steam 商店实时搜索结果。" : "覆盖多个游戏资源站；没有本地收录时，可继续跳转到各来源站点搜索。仅在确有授权文件时显示下载按钮。";
       apiStatus.textContent = "搜索数据库已连接";
       if (data.items.length) {
         grid.innerHTML = data.items.map(cardHtml).join("");
