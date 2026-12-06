@@ -75,7 +75,7 @@ async function searchGames(request, env) {
   const page = Math.max(1, Math.min(1000, Number(url.searchParams.get("page")) || 1));
   const limit = Math.max(1, Math.min(40, Number(url.searchParams.get("limit")) || 24));
   const offset = (page - 1) * limit;
-  const where = ["g.status = 'published'"];
+  const where = ["g.status = 'published'", "EXISTS (SELECT 1 FROM game_sources free_gs JOIN sources free_s ON free_s.slug=free_gs.source_slug WHERE free_gs.game_id=g.id AND free_s.slug != 'steam' AND free_s.enabled=1)"];
   const binds = [];
   if (type === "mobile") { where.push("(g.category LIKE '%手机%' OR EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id AND (t.name LIKE '%手机%' OR lower(t.name) LIKE '%mobile%')))"); }
   else if (ALLOWED_GAME_TYPES.has(type)) { where.push("g.game_type = ?"); binds.push(type); }
@@ -96,8 +96,8 @@ async function searchGames(request, env) {
     SELECT g.id, g.slug, g.title, g.title_en, g.description, g.cover_url, g.category, g.game_type,
       g.play_url, g.embed_allowed, g.updated_at,
       (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags,
-      (SELECT GROUP_CONCAT(DISTINCT s.name) FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND gs.source_url != s.homepage) AS source_names,
-      (SELECT GROUP_CONCAT(s.name || '::' || gs.source_url, '|||') FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND gs.source_url != s.homepage) AS source_links,
+      (SELECT GROUP_CONCAT(DISTINCT s.name) FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND gs.source_url != s.homepage AND s.slug != 'steam' AND s.enabled=1) AS source_names,
+      (SELECT GROUP_CONCAT(s.name || '::' || gs.source_url, '|||') FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND gs.source_url != s.homepage AND s.slug != 'steam' AND s.enabled=1) AS source_links,
       (SELECT COUNT(*) FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id WHERE gs.game_id=g.id AND d.status='active' AND d.is_authorized=1) AS download_count,
       (SELECT MIN(d.id) FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id WHERE gs.game_id=g.id AND d.status='active' AND d.is_authorized=1) AS first_download_id
     FROM games g WHERE ${whereSql}
@@ -145,7 +145,7 @@ async function getGame(slug, env) {
     FROM games g WHERE g.slug=? AND g.status='published'
   `).bind(slug).first();
   if (!row) return json({ error: "游戏不存在" }, 404);
-  const sourceRows = await env.DB.prepare(`SELECT s.name, s.slug, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND gs.source_url != s.homepage ORDER BY s.name`).bind(row.id).all();
+  const sourceRows = await env.DB.prepare(`SELECT s.name, s.slug, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND gs.source_url != s.homepage AND s.slug != 'steam' AND s.enabled=1 ORDER BY s.name`).bind(row.id).all();
   const downloadRows = await env.DB.prepare(`SELECT d.id, d.file_name, d.mime_type, d.size_bytes, s.name AS source_name FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all();
   return json({ ...row, cover: row.cover_url ? `/api/image/${row.id}` : null, tags: row.tags ? row.tags.split("|").filter(Boolean) : [], sources: sourceRows.results || [], downloads: downloadRows.results || [] });
 }
