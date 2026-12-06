@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#101321">
   <meta name="description" content="通过本站服务器搜索 Steam 商店游戏，查看基础信息并访问官方商店页面。">
-  <title>Steam 商店搜索 · STEAM GAME HUB</title>
+  <title>Steam 商店（本站代理）· STEAM GAME HUB</title>
   <link rel="stylesheet" href="/styles.css?v=20261206-13">
 </head>
 <body>
@@ -14,20 +14,20 @@
     <div class="hero-inner">
       <div class="eyebrow">STEAM STORE SEARCH</div>
       <h1>Steam 商店搜索</h1>
-      <p class="hero-subtitle">搜索请求由本站服务器代为获取，减少浏览器直接连接 Steam 搜索接口的依赖</p>
+      <p class="hero-subtitle">搜索结果和商店网页均通过本站服务器加载，无需浏览器直接连接 Steam 商店网站</p>
       <form class="search-bar" id="steam-search-form">
         <span class="search-symbol" aria-hidden="true">⌕</span>
         <input id="steam-search-input" type="search" placeholder="输入 Steam 游戏名称" autocomplete="off">
         <button class="search-submit" type="submit">搜索</button>
       </form>
-      <p class="hero-subtitle" style="margin-top:12px"><a href="/" style="color:#fff">← 返回游戏聚合首页</a></p>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:14px"><a class="search-submit" style="display:inline-flex;align-items:center;text-decoration:none" href="/api/steam/page?url=https%3A%2F%2Fstore.steampowered.com%2F" target="_blank" rel="noopener noreferrer">直接打开 Steam 商店（本站代理） ↗</a><a href="/" style="color:#fff">← 返回游戏聚合首页</a></div>
     </div>
   </header>
   <main class="main-content">
     <section class="results-head"><div><div class="section-kicker">STEAM CATALOG</div><h2 id="steam-results-title">搜索 Steam 游戏</h2><p id="steam-status">输入关键词开始搜索。</p></div><div class="result-count" id="steam-result-count"></div></section>
     <section class="game-grid" id="steam-game-grid" aria-live="polite"><div class="state-card">搜索结果将在这里显示。</div></section>
   </main>
-  <footer class="footer"><strong>STEAM GAME HUB</strong><span>此页面提供 Steam 搜索信息，不替代 Steam 客户端、账号登录、购买或游戏内容服务。</span></footer>
-  <script src="/steam.js?v=20261206-2" defer></script>
+  <footer class="footer"><strong>STEAM GAME HUB</strong><span>本站代理展示 Steam 商店网页。登录、支付、Steam 社区和客户端功能仍由 Steam 官方服务处理。</span></footer>
+  <script src="/steam.js?v=20261206-3" defer></script>
 </body>
 </html>
