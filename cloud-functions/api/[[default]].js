@@ -127,18 +127,20 @@ function proxyWebSocket(request, targetUrl, forwardHeaders) {
   return response;
 }
 
-function copyResponseHeaders(upstreamHeaders) {
+function copyResponseHeaders(upstreamHeaders, { stripCookies = false } = {}) {
   const headers = new Headers();
   for (const [name, value] of upstreamHeaders.entries()) {
     if (HOP_BY_HOP_HEADERS.includes(name.toLowerCase()) || name.toLowerCase() === "set-cookie") continue;
     headers.append(name, value);
   }
 
-  if (typeof upstreamHeaders.getSetCookie === "function") {
-    for (const cookie of upstreamHeaders.getSetCookie()) headers.append("set-cookie", cookie);
-  } else {
-    const cookie = upstreamHeaders.get("set-cookie");
-    if (cookie) headers.append("set-cookie", cookie);
+  if (!stripCookies) {
+    if (typeof upstreamHeaders.getSetCookie === "function") {
+      for (const cookie of upstreamHeaders.getSetCookie()) headers.append("set-cookie", cookie);
+    } else {
+      const cookie = upstreamHeaders.get("set-cookie");
+      if (cookie) headers.append("set-cookie", cookie);
+    }
   }
 
   headers.set("x-edgeone-proxy", "cloudflare-worker");
@@ -156,10 +158,42 @@ export async function onRequest(context) {
     return Response.json({ error: "EdgeOne 上游配置无效", detail: error.message }, { status: 500 });
   }
 
+  const isSteamPage = incomingUrl.pathname === "/api/steam/page";
+  if (isSteamPage) {
+    if (!["GET", "HEAD"].includes(request.method)) {
+      return new Response("Steam 登录、授权、POST 和账号操作已关闭。仅支持公开商店只读浏览。", {
+        status: 405,
+        headers: { Allow: "GET, HEAD", "Cache-Control": "no-store" }
+      });
+    }
+    const raw = incomingUrl.searchParams.get("url") || "";
+    let destination;
+    try { destination = new URL(raw); } catch {
+      return new Response("Steam 公开页面地址无效。", { status: 400 });
+    }
+    const permittedHost = destination.protocol === "https:" &&
+      (destination.hostname === "store.steampowered.com" ||
+       destination.hostname === "steamstatic.com" ||
+       destination.hostname.endsWith(".steamstatic.com"));
+    const authPath = /(?:^|\\/)(?:login|openid|openidlogin|account|join|register|signup|signin|logout|twofactor|mobileconf|auth|password|recover)(?:\\/|$)/i.test(destination.pathname);
+    if (!permittedHost || authPath || destination.username || destination.password) {
+      return new Response("本站只代理 Steam 公开商店与静态资源，登录及账号路径已关闭。", {
+        status: 403,
+        headers: { "Cache-Control": "no-store" }
+      });
+    }
+  }
+
   const targetUrl = new URL(incomingUrl.pathname + incomingUrl.search, workerOrigin);
   const forwardHeaders = makeForwardHeaders(request, incomingUrl, context);
+  if (isSteamPage) {
+    forwardHeaders.delete("cookie");
+    forwardHeaders.delete("authorization");
+    forwardHeaders.delete("proxy-authorization");
+  }
 
   if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+    if (isSteamPage) return new Response("Steam 账号会话与 WebSocket 登录已关闭。", { status: 405 });
     if (request.method !== "GET") return new Response("WebSocket upgrade requires GET.", { status: 405 });
     return proxyWebSocket(request, targetUrl, forwardHeaders);
   }
@@ -176,7 +210,7 @@ export async function onRequest(context) {
     }
 
     const upstream = await fetch(targetUrl.href, init);
-    const headers = copyResponseHeaders(upstream.headers);
+    const headers = copyResponseHeaders(upstream.headers, { stripCookies: isSteamPage });
     return new Response(request.method === "HEAD" ? null : upstream.body, {
       status: upstream.status,
       statusText: upstream.statusText,
