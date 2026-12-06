@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101321">
+  <meta name="description" content="通过本站服务器搜索 Steam 商店游戏，查看基础信息并访问官方商店页面。">
+  <title>Steam 商店搜索 · STEAM GAME HUB</title>
+  <link rel="stylesheet" href="/styles.css?v=20261206-13">
+</head>
+<body>
+  <header class="hero" style="min-height:210px">
+    <div class="hero-shade"></div>
+    <div class="hero-inner">
+      <div class="eyebrow">STEAM STORE SEARCH</div>
+      <h1>Steam 商店搜索</h1>
+      <p class="hero-subtitle">搜索请求由本站服务器代为获取，减少浏览器直接连接 Steam 搜索接口的依赖</p>
+      <form class="search-bar" id="steam-search-form">
+        <span class="search-symbol" aria-hidden="true">⌕</span>
+        <input id="steam-search-input" type="search" placeholder="输入 Steam 游戏名称" autocomplete="off">
+        <button class="search-submit" type="submit">搜索</button>
+      </form>
+      <p class="hero-subtitle" style="margin-top:12px"><a href="/" style="color:#fff">← 返回游戏聚合首页</a></p>
+    </div>
+  </header>
+  <main class="main-content">
+    <section class="results-head"><div><div class="section-kicker">STEAM CATALOG</div><h2 id="steam-results-title">搜索 Steam 游戏</h2><p id="steam-status">输入关键词开始搜索。</p></div><div class="result-count" id="steam-result-count"></div></section>
+    <section class="game-grid" id="steam-game-grid" aria-live="polite"><div class="state-card">搜索结果将在这里显示。</div></section>
+  </main>
+  <footer class="footer"><strong>STEAM GAME HUB</strong><span>此页面提供 Steam 搜索信息，不替代 Steam 客户端、账号登录、购买或游戏内容服务。</span></footer>
+  <script src="/steam.js?v=20261206-1" defer></script>
+</body>
+</html>
