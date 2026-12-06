@@ -353,6 +353,32 @@ async function downloadProxy(request, id, env) {
   }
 }
 
+async function steamImageProxy(request, ctx) {
+  const raw = new URL(request.url).searchParams.get("url") || "";
+  if (!raw || raw.length > 2048) return text("Steam 图片地址无效", 400);
+  const target = safeHttpsUrl(raw);
+  const hosts = ["cdn.akamai.steamstatic.com", "cdn.cloudflare.steamstatic.com", "shared.akamai.steamstatic.com"];
+  if (!target || !hostAllowed(target, hosts) || !/^\\/(?:steam|public|store_item_assets)\\//i.test(target.pathname)) {
+    return text("图片地址不在 Steam CDN 白名单中", 403);
+  }
+  const cacheKey = new Request(`https://cache.local/api/steam/image?url=${encodeURIComponent(target.href)}`);
+  const cached = await caches.default.match(cacheKey);
+  if (cached) return cached;
+  try {
+    const upstream = await fetchAllowlisted(target.href, hosts, { Accept: "image/avif,image/webp,image/*,*/*;q=0.8" });
+    if (!upstream.ok) return text("Steam 图片暂时不可用", 502);
+    const type = upstream.headers.get("content-type") || "application/octet-stream";
+    if (!type.startsWith("image/")) return text("Steam CDN 返回的不是图片", 415);
+    const response = new Response(upstream.body, { status: 200, headers: {
+      "content-type": type, "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff"
+    }});
+    ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
+    return response;
+  } catch (error) {
+    return text("Steam 图片代理暂时不可用", 502);
+  }
+}
+
 async function steamStoreSearch(request, env, ctx) {
   const url = new URL(request.url);
   const query = cleanString(url.searchParams.get("q"), 100);
@@ -372,7 +398,7 @@ async function steamStoreSearch(request, env, ctx) {
     const items = (Array.isArray(data.items) ? data.items : []).slice(0, 30).map((item) => ({
       id: Number(item.id),
       title: cleanString(item.name, 200),
-      cover: safeHttpsUrl(item.tiny_image)?.href || null,
+      cover: safeHttpsUrl(item.tiny_image) ? `/api/steam/image?url=${encodeURIComponent(safeHttpsUrl(item.tiny_image).href)}` : null,
       price: cleanString(item.price?.final_formatted || "", 60),
       store_url: `https://store.steampowered.com/app/${Number(item.id)}/`
     })).filter((item) => Number.isSafeInteger(item.id) && item.id > 0 && item.title);
@@ -1186,6 +1212,7 @@ export default {
         }
       }
       if (url.pathname === "/api/steam/search" && request.method === "GET") return steamStoreSearch(request, env, ctx);
+      if (url.pathname === "/api/steam/image" && request.method === "GET") return steamImageProxy(request, ctx);
       if (url.pathname === "/api/search" && request.method === "GET") {
         try { return await searchGames(request, env, ctx); }
         catch (error) {
