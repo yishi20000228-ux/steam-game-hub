@@ -132,12 +132,11 @@ async function scheduleLiveCollection(env, ctx, { background = true } = {}) {
 }
 
 async function searchGames(request, env, ctx) {
-  await ensureCatalogSeed(request, env);
-  await scheduleLiveCollection(env, ctx);
   const url = new URL(request.url);
   const cacheKey = new Request(url.toString(), { method: "GET" });
   const cached = await caches.default.match(cacheKey);
   if (cached) return cached;
+  await ensureCatalogSeed(request, env);
   const q = cleanString(url.searchParams.get("q"), 100);
   const tag = cleanString(url.searchParams.get("tag"), 40);
   const type = cleanString(url.searchParams.get("type"), 10);
@@ -210,7 +209,7 @@ async function searchGames(request, env, ctx) {
       }
     } catch (error) { console.warn("Steam search fallback failed:", error.message); }
   }
-  const response = json({ items: finalItems, page, limit, total: finalTotal, query: q, tag, type }, 200, { "cache-control": "public, max-age=20" });
+  const response = json({ items: finalItems, page, limit, total: finalTotal, query: q, tag, type }, 200, { "cache-control": "public, max-age=20, stale-while-revalidate=60" });
   ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
   return response;
 }
@@ -222,39 +221,25 @@ async function getGame(slug, env) {
     FROM games g WHERE g.slug=? AND g.status='published'
   `).bind(slug).first();
   if (!row) return json({ error: "游戏不存在" }, 404);
-  const platformRows = await env.DB.prepare("SELECT platform FROM game_platforms WHERE game_id=?").bind(row.id).all();
+  const [platformRows, sourceRows, downloadRows] = await Promise.all([
+    env.DB.prepare("SELECT platform FROM game_platforms WHERE game_id=?").bind(row.id).all(),
+    env.DB.prepare(`SELECT s.name, s.slug, s.kind, s.homepage, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1 ORDER BY s.name`).bind(row.id).all(),
+    env.DB.prepare(`SELECT d.id, d.file_name, d.mime_type, d.size_bytes, s.name AS source_name FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all()
+  ]);
   const platforms = (platformRows.results || []).map((entry) => entry.platform);
   if (platforms.includes("mobile")) row.game_type = "mobile";
-  const sourceRows = await env.DB.prepare(`SELECT s.name, s.slug, s.kind, s.homepage, s.feed_hosts_json, s.image_hosts_json, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1 ORDER BY s.name`).bind(row.id).all();
-  const downloadRows = await env.DB.prepare(`SELECT d.id, d.file_name, d.mime_type, d.size_bytes, s.name AS source_name FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all();
-  // On-demand metadata enrichment: read up to two real source detail pages when the catalog record lacks a description or cover.
-  let description = row.description || "";
-  let coverUrl = row.cover_url || null;
-  if (!description || !coverUrl) {
-    for (const source of (sourceRows.results || []).slice(0, 2)) {
-      if (description && coverUrl) break;
-      try {
-        const page = safeHttpsUrl(source.source_url);
-        const feedHosts = parseJsonArray(source.feed_hosts_json);
-        if (!page || !hostAllowed(page, feedHosts)) continue;
-        const upstream = await fetchAllowlisted(page.href, feedHosts, { Accept: "text/html,application/xhtml+xml" });
-        if (!upstream.ok) continue;
-        const length = Number(upstream.headers.get("content-length") || 0);
-        if (length > 2_000_000) continue;
-        const body = await upstream.text();
-        if (body.length > 2_000_000) continue;
-        const metadata = await parseHtmlMetadata(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), page.href);
-        if (!description && metadata.description) description = metadata.description;
-        if (!coverUrl && metadata.cover_url) {
-          const image = safeHttpsUrl(metadata.cover_url);
-          if (image && hostAllowed(image, parseJsonArray(source.image_hosts_json))) coverUrl = image.href;
-        }
-      } catch (error) { console.warn(`Game metadata lookup failed for ${source.slug}:`, error.message); }
-    }
-  }
-  return json({ ...row, platforms, description, cover_url: coverUrl, cover: row.cover_url ? `/api/image/${row.id}` : coverUrl, tags: row.tags ? row.tags.split("|").filter(Boolean) : [], sources: sourceRows.results || [], downloads: downloadRows.results || [] });
+  // Never block a detail-page view on serial fetches to third-party game sites.
+  // Scheduled metadata enrichment fills missing descriptions and covers in the background.
+  return json({
+    ...row,
+    platforms,
+    description: row.description || "",
+    cover: row.cover_url ? `/api/image/${row.id}` : null,
+    tags: row.tags ? row.tags.split("|").filter(Boolean) : [],
+    sources: sourceRows.results || [],
+    downloads: downloadRows.results || []
+  }, 200, { "cache-control": "public, max-age=120, stale-while-revalidate=300" });
 }
-
 async function fetchAllowlisted(url, hosts, headers, maxRedirects = 4, method = "GET") {
   let current = new URL(url);
   for (let hop = 0; hop <= maxRedirects; hop++) {
@@ -822,7 +807,8 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
     const rewrittenCss = cssText
       .replace(/url\((['"]?)(.*?)\1\)/gi, (match, quote, value) => 'url("' + rewriteProxyUrl(value, finalUrl.href, proxySlug, hosts) + '")')
       .replace(/@import\s+(['"])(.*?)\1/gi, (match, quote, value) => '@import "' + rewriteProxyUrl(value, finalUrl.href, proxySlug, hosts) + '"');
-    const cssHeaders = new Headers({ "content-type": contentType, "cache-control": "no-store", "x-content-type-options": "nosniff" });
+    const cacheableCss = request.method === "GET" && !request.headers.has("cookie") && !request.headers.has("authorization") && !upstream.headers.has("set-cookie") && redirectCookies.length === 0;
+    const cssHeaders = new Headers({ "content-type": contentType, "cache-control": cacheableCss ? "public, max-age=3600, stale-while-revalidate=86400" : "private, no-store", "x-content-type-options": "nosniff" });
     appendProxyCookies(cssHeaders, upstream.headers, finalUrl.hostname, proxyPath, hosts, redirectCookies);
     return new Response(rewrittenCss, { status, headers: cssHeaders });
   }
@@ -854,7 +840,11 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
   if (steam && /\/client\/installer\/SteamSetup\.exe$/i.test(finalUrl.pathname) && !headers.has("content-disposition")) {
     headers.set("content-disposition", 'attachment; filename="SteamSetup.exe"');
   }
-  headers.set("cache-control", "private, no-store");
+  const staticAsset = /^(?:image\/|font\/|audio\/|video\/|text\/javascript|application\/(?:javascript|wasm|x-font|font-))/i.test(contentType);
+  const cacheableAsset = staticAsset && request.method === "GET" && status === 200 &&
+    !request.headers.has("cookie") && !request.headers.has("authorization") &&
+    !upstream.headers.has("set-cookie") && redirectCookies.length === 0;
+  headers.set("cache-control", cacheableAsset ? "public, max-age=86400, stale-while-revalidate=604800" : "private, no-store");
   headers.set("x-content-type-options", "nosniff");
   appendProxyCookies(headers, upstream.headers, finalUrl.hostname, proxyPath, hosts, redirectCookies);
   return new Response(upstream.body, { status, headers });
@@ -2006,7 +1996,23 @@ async function collectFeeds(env, onlySourceSlug = null) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
+    if (!url.pathname.startsWith("/api/")) {
+      const asset = await env.ASSETS.fetch(request);
+      if (request.method !== "GET" || !asset.ok) return asset;
+      const headers = new Headers(asset.headers);
+      if (url.pathname === "/admin.html") {
+        headers.set("cache-control", "no-store");
+      } else if (/\.(?:css|js)$/i.test(url.pathname) && url.searchParams.has("v")) {
+        headers.set("cache-control", "public, max-age=31536000, immutable");
+      } else if (/\.(?:css|js)$/i.test(url.pathname)) {
+        headers.set("cache-control", "public, max-age=300, stale-while-revalidate=600");
+      } else if (/\.(?:html)$/i.test(url.pathname) || url.pathname === "/") {
+        headers.set("cache-control", "public, max-age=60, stale-while-revalidate=300");
+      } else {
+        headers.set("cache-control", "public, max-age=86400, stale-while-revalidate=604800");
+      }
+      return new Response(asset.body, { status: asset.status, statusText: asset.statusText, headers });
+    }
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-origin": url.origin, "access-control-allow-methods": "GET,POST,HEAD,OPTIONS", "access-control-allow-headers": "content-type,authorization,range,if-range" } });
     try {
       if (!env.DB && url.pathname !== "/api/health") return json({ error: "D1 数据库尚未绑定，请先完成数据库配置" }, 503);
@@ -2024,7 +2030,7 @@ export default {
       }
       if (url.pathname === "/api/steam/search" && request.method === "GET") return steamStoreSearch(request, env, ctx);
       if (url.pathname === "/api/steam/page" && ["GET","HEAD","POST"].includes(request.method)) return sourceSiteProxy(request, env, "steam", true);
-      if (url.pathname.startsWith("/api/source-proxy/") && ["GET","HEAD","POST"].includes(request.method)) { await ensureCatalogSeed(request, env); return sourceSiteProxy(request, env, decodeURIComponent(url.pathname.split("/").pop()), false); }
+      if (url.pathname.startsWith("/api/source-proxy/") && ["GET","HEAD","POST"].includes(request.method)) return sourceSiteProxy(request, env, decodeURIComponent(url.pathname.split("/").pop()), false);
       if (url.pathname === "/api/steam/image" && request.method === "GET") return steamImageProxy(request, ctx);
       if (url.pathname === "/api/search" && request.method === "GET") {
         try { return await searchGames(request, env, ctx); }
@@ -2034,12 +2040,12 @@ export default {
         }
       }
       if (url.pathname === "/api/sources" && request.method === "GET") {
-        await ensureCatalogSeed(request, env);
         const cacheKey = new Request(url.toString(), { method: "GET" });
         const cached = await caches.default.match(cacheKey);
         if (cached) return cached;
+        await ensureCatalogSeed(request, env);
         const rows = await env.DB.prepare("SELECT slug,name,homepage,kind,enabled FROM sources ORDER BY kind,name").all();
-        const response = json({ items: rows.results || [] }, 200, { "cache-control": "public, max-age=300" });
+        const response = json({ items: rows.results || [] }, 200, { "cache-control": "public, max-age=300, stale-while-revalidate=600" });
         ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
         return response;
       }
