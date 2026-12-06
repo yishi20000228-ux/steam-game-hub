@@ -29,12 +29,11 @@
       : (game.sources || []).map((name) => `<span class="source-chip">${escapeHtml(name)}</span>`).join("");
     const tags = (game.tags || []).map((tag) => `<button class="game-tag" type="button" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`).join("");
     let action = sourceLinks.length
-      ? `<a class="action-btn primary" href="${escapeHtml(sourceLinks[0].url)}" target="_blank" rel="noopener noreferrer">前往资源站下载页</a>`
+      ? `<a class="action-btn primary" href="/game.html?slug=${encodeURIComponent(game.slug)}">本站内查看资源</a>`
       : "<span class='action-btn disabled'>暂无可用下载</span>";
-    if (["online", "retro"].includes(game.game_type) && game.play_url) {
-      action = game.embed_allowed
-        ? `<button class="action-btn primary" type="button" data-embed="${escapeHtml(game.play_url)}" data-title="${escapeHtml(game.title)}">本页游玩</button><a class="action-btn" target="_blank" rel="noopener noreferrer" href="${escapeHtml(game.play_url)}">新窗口打开</a>`
-        : `<a class="action-btn primary" target="_blank" rel="noopener noreferrer" href="${escapeHtml(game.play_url)}">开始游玩</a>`;
+    const playUrl = game.play_url || (["online", "retro"].includes(game.game_type) ? sourceLinks[0]?.url : "");
+    if (["online", "retro"].includes(game.game_type) && playUrl) {
+      action = `<button class="action-btn primary" type="button" data-embed="${escapeHtml(playUrl)}" data-title="${escapeHtml(game.title)}">本页游玩</button><a class="action-btn" target="_blank" rel="noopener noreferrer" href="${escapeHtml(playUrl)}">原站备用 ↗</a>`;
     } else if (game.first_download_id) {
       action = `<a class="action-btn primary" href="/api/download/${Number(game.first_download_id)}">下载${game.download_count > 1 ? `（${Number(game.download_count)} 个来源）` : ""}</a>`;
     }
