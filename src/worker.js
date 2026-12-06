@@ -353,6 +353,38 @@ async function downloadProxy(request, id, env) {
   }
 }
 
+async function steamStoreSearch(request, env, ctx) {
+  const url = new URL(request.url);
+  const query = cleanString(url.searchParams.get("q"), 100);
+  if (!query) return json({ items: [], total: 0, query: "" });
+  const cacheKey = new Request(`https://cache.local/api/steam/search?q=${encodeURIComponent(query.toLowerCase())}`);
+  const cached = await caches.default.match(cacheKey);
+  if (cached) return cached;
+  const upstreamUrl = new URL("https://store.steampowered.com/api/storesearch/");
+  upstreamUrl.search = new URLSearchParams({ term: query, l: "schinese", cc: "cn" }).toString();
+  try {
+    const upstream = await fetch(upstreamUrl, {
+      headers: { Accept: "application/json", "User-Agent": "SteamGameHub/1.0 (+game discovery)" },
+      redirect: "follow"
+    });
+    if (!upstream.ok) return json({ error: `Steam 商店搜索暂不可用（HTTP ${upstream.status}）` }, 502);
+    const data = await upstream.json();
+    const items = (Array.isArray(data.items) ? data.items : []).slice(0, 30).map((item) => ({
+      id: Number(item.id),
+      title: cleanString(item.name, 200),
+      cover: safeHttpsUrl(item.tiny_image)?.href || null,
+      price: cleanString(item.price?.final_formatted || "", 60),
+      store_url: `https://store.steampowered.com/app/${Number(item.id)}/`
+    })).filter((item) => Number.isSafeInteger(item.id) && item.id > 0 && item.title);
+    const response = json({ items, total: Number(data.total || items.length), query }, 200, { "cache-control": "public, max-age=300" });
+    ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
+    return response;
+  } catch (error) {
+    console.warn("Steam Store search proxy failed:", error?.message || error);
+    return json({ error: "暂时无法从服务器连接 Steam 商店搜索接口，请稍后重试" }, 502);
+  }
+}
+
 async function upsertSource(env, s) {
   const slug = cleanString(s.slug, 50).toLowerCase();
   if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) throw new Error(`来源 slug 无效：${slug}`);
@@ -1153,6 +1185,7 @@ export default {
           return json({ ok: false, database: true, schema: false, error: cleanString(error?.message || String(error), 500), version: "3.0.0" }, 500);
         }
       }
+      if (url.pathname === "/api/steam/search" && request.method === "GET") return steamStoreSearch(request, env, ctx);
       if (url.pathname === "/api/search" && request.method === "GET") {
         try { return await searchGames(request, env, ctx); }
         catch (error) {
