@@ -21,13 +21,14 @@
   };
   const frameButton = (source, mode, label) => `<button class="route-action primary" type="button" data-frame-url="${esc(source.source_url)}" data-frame-title="${esc(source.name)} · ${esc(mode === "play" ? "在线游玩" : "资源详情")}" data-frame-mode="${mode}">${label}</button>`;
   const routeCard = (source, mode) => {
-    const isPlay = mode === "play";
+    const isPlay = mode === "play" || mode === "external";
+    const isExternal = mode === "external";
     return `<article class="source-route-card">
       <div class="source-route-mark">${mark(source.name)}</div>
-      <div class="source-route-copy"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span><small>${isPlay ? "网页游戏入口" : "资源站详情 / 下载页"}</small></div>
+      <div class="source-route-copy"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span><small>${isExternal ? "原站游戏本体页面" : isPlay ? "网页游戏入口" : "资源站详情 / 下载页"}</small></div>
       <div class="source-route-actions">
-        ${frameButton(source, mode, isPlay ? "在本站尝试游玩" : "本站内查看")}
-        ${isPlay ? `<a class="route-action secondary" href="${esc(source.source_url)}" target="_blank" rel="noopener noreferrer">直接打开游戏本体 ↗</a>` : `<a class="route-action secondary" href="${esc(source.source_url)}" target="_blank" rel="noopener noreferrer">原站备用 ↗</a>`}
+        ${isExternal ? `<a class="route-action primary" href="${esc(source.source_url)}" target="_blank" rel="noopener noreferrer">打开游戏本体 ↗</a>` : frameButton(source, mode, isPlay ? "在本站尝试游玩" : "本站内查看")}
+        ${isPlay && !isExternal ? `<a class="route-action secondary" href="${esc(source.source_url)}" target="_blank" rel="noopener noreferrer">直接打开游戏本体 ↗</a>` : (!isPlay ? `<a class="route-action secondary" href="${esc(source.source_url)}" target="_blank" rel="noopener noreferrer">原站备用 ↗</a>` : "")}
       </div>
     </article>`;
   };
@@ -60,6 +61,7 @@
       const canPlayHere = game.embed_allowed === 1 || game.embed_allowed === true;
       const externalPlayUrl = !canPlayHere && /^https?:\/\//i.test(String(game.play_url || "")) ? String(game.play_url) : "";
       const playSources = canPlayHere ? sources.filter(source => ["online", "retro"].includes(source.kind) && inlinePlaySourceSlugs.has(source.slug)) : [];
+      const externalPlaySources = !canPlayHere ? sources.filter(source => ["online", "retro"].includes(source.kind) && /^https?:\/\//i.test(String(source.source_url || ""))) : [];
       const downloadSources = sources.filter(source => !["online", "retro"].includes(source.kind));
       const authorized = Array.isArray(game.downloads) ? game.downloads : [];
       const isOnline = ["online", "retro"].includes(game.game_type) || playSources.length > 0;
@@ -108,7 +110,10 @@
         ...authorized.map(authorizedCard),
         ...downloadSources.map(source => routeCard(source, "source"))
       ].join("");
-      const playContent = playSources.map(source => routeCard(source, "play")).join("");
+      const playContent = [
+        ...playSources.map(source => routeCard(source, "play")),
+        ...externalPlaySources.map(source => routeCard(source, "external"))
+      ].join("");
       const fallbackPlayContent = canPlayHere && game.play_url
         ? `<article class="source-route-card"><div class="source-route-mark">▶</div><div class="source-route-copy"><strong>本站内置游戏</strong><span>${esc(hostOf(game.play_url))}</span><small>已允许在本站内嵌运行</small></div><div class="source-route-actions"><button type="button" class="route-action primary" data-frame-url="${esc(game.play_url)}" data-frame-title="${esc(game.title)}" data-frame-mode="play">在本站游玩</button></div></article>`
         : externalPlayUrl
@@ -158,7 +163,7 @@
               <div class="route-card-list">${downloadContent || empty("暂未采集到可用的 PC / 手机游戏下载页面。")}</div>
             </section>
             <section class="detail-route-panel">
-              <div class="detail-section-heading"><div><span>PLAY ONLINE</span><h2>在线游玩</h2></div><b>${playSources.length || (game.play_url ? 1 : 0)}</b></div>
+              <div class="detail-section-heading"><div><span>PLAY ONLINE</span><h2>在线游玩</h2></div><b>${playSources.length + externalPlaySources.length || (game.play_url ? 1 : 0)}</b></div>
               <p class="route-panel-intro">支持本站内嵌游玩；如果源站不允许嵌入，也可以直接打开该游戏的原站本体页面。不会把资源站首页冒充游戏入口。</p>
               <div class="route-card-list">${playContent || fallbackPlayContent}</div>
             </section>
