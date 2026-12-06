@@ -47,6 +47,15 @@ CREATE TABLE IF NOT EXISTS games (
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS game_platforms (
+  game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  platform TEXT NOT NULL CHECK (platform IN ('pc','mobile','browser','retro','console')),
+  source_slug TEXT REFERENCES sources(slug),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (game_id, platform, source_slug)
+);
+CREATE INDEX IF NOT EXISTS idx_game_platforms_platform_game ON game_platforms(platform, game_id);
+
 CREATE TABLE IF NOT EXISTS tags (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL UNIQUE
