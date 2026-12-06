@@ -6,12 +6,18 @@
       "homepage": "https://source.example.org/",
       "kind": "pc",
       "enabled": false,
-      "image_hosts": ["images.example.org"],
+      "image_hosts": [
+        "images.example.org"
+      ],
       "image_referer": "https://source.example.org/",
-      "download_hosts": ["files.example.org"],
+      "download_hosts": [
+        "files.example.org"
+      ],
       "feed_url": "https://source.example.org/api/games.json",
       "feed_format": "json",
-      "feed_hosts": ["source.example.org"]
+      "feed_hosts": [
+        "source.example.org"
+      ]
     }
   ],
   "games": [
@@ -23,9 +29,15 @@
       "cover_source_slug": "your-source",
       "category": "动作",
       "game_type": "pc",
-      "tags": ["动作", "RPG"],
+      "tags": [
+        "动作",
+        "RPG"
+      ],
       "sources": [
-        {"slug": "your-source", "source_url": "https://source.example.org/game/example"}
+        {
+          "slug": "your-source",
+          "source_url": "https://source.example.org/game/example"
+        }
       ],
       "downloads": [
         {
@@ -36,7 +48,8 @@
           "size_bytes": 123456789,
           "authorized": true
         }
-      ]
+      ],
+      "instructions": "游戏内会显示具体按键与操作提示；也可以进入设置菜单查看键位。"
     },
     {
       "title": "在线小游戏示例",
@@ -46,10 +59,17 @@
       "game_type": "online",
       "play_url": "https://games.example.org/play/example",
       "embed_allowed": false,
-      "tags": ["休闲", "在线小游戏"],
+      "tags": [
+        "休闲",
+        "在线小游戏"
+      ],
       "sources": [
-        {"slug": "your-source", "source_url": "https://games.example.org/game/example"}
-      ]
+        {
+          "slug": "your-source",
+          "source_url": "https://games.example.org/game/example"
+        }
+      ],
+      "instructions": "按键布局以游戏开始界面的操作提示或 Controls 设置为准。"
     }
   ]
 }
