@@ -157,7 +157,7 @@ async function searchGames(request, env, ctx) {
   const offset = (page - 1) * limit;
   const where = ["g.status = 'published'", "EXISTS (SELECT 1 FROM game_sources free_gs JOIN sources free_s ON free_s.slug=free_gs.source_slug WHERE free_gs.game_id=g.id AND free_s.slug != 'steam' AND free_s.enabled=1)"];
   const binds = [];
-  if (type === "mobile") { where.push("EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='mobile')"); }
+  if (type === "mobile") { where.push("(g.game_type='mobile' OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='mobile'))"); }
   else if (type === "pc") { where.push("(g.game_type='pc' OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='pc'))"); }
   else if (type === "online") { where.push("(g.play_url IS NOT NULL AND (g.embed_allowed=1 OR g.play_url LIKE 'http://%' OR g.play_url LIKE 'https://%') AND (g.game_type IN ('online','retro') OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='browser')))"); }
   else if (ALLOWED_GAME_TYPES.has(type)) { where.push("g.game_type = ?"); binds.push(type); }
@@ -177,7 +177,7 @@ async function searchGames(request, env, ctx) {
   const count = await env.DB.prepare(`SELECT COUNT(*) AS total FROM games g WHERE ${whereSql}`).bind(...binds).first();
   const stmt = env.DB.prepare(`
     SELECT g.id, g.slug, g.title, g.title_en, substr(g.description, 1, 240) AS description, g.cover_url, g.category,
-      CASE WHEN EXISTS (SELECT 1 FROM game_platforms pm WHERE pm.game_id=g.id AND pm.platform='mobile') THEN 'mobile' ELSE g.game_type END AS game_type,
+      CASE WHEN g.game_type='mobile' OR EXISTS (SELECT 1 FROM game_platforms pm WHERE pm.game_id=g.id AND pm.platform='mobile') THEN 'mobile' ELSE g.game_type END AS game_type,
       (SELECT GROUP_CONCAT(gp.platform, '|') FROM game_platforms gp WHERE gp.game_id=g.id) AS platforms,
       g.play_url, g.embed_allowed, g.updated_at,
       (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags,
