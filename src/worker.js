@@ -600,9 +600,11 @@ async function parseHtmlCatalog(response, source, baseOverride) {
 }
 
 async function parseHtmlMetadata(response, base) {
-  const meta = { description: "", cover_url: "", tags: [] };
+  const meta = { title: "", description: "", cover_url: "", tags: [] };
   const cleanMeta = (value) => cleanString(value, 4000);
   const rewriter = new HTMLRewriter()
+    .on("title", { text(chunk) { if (!meta.title) meta.title = cleanString(chunk.text, 200); } })
+    .on('meta[property="og:title"]', { element(element) { const value = cleanString(element.getAttribute("content") || "", 200); if (value) meta.title = value; } })
     .on('meta[name="description"]', { element(element) {
       if (!meta.description) meta.description = cleanMeta(element.getAttribute("content") || "");
     } })
@@ -683,9 +685,98 @@ async function findNextCatalogPage(body, source, currentUrl) {
   return nextUrl;
 }
 
+async function discoverSitemapUrls(source) {
+  const hosts = parseJsonArray(source.feed_hosts_json);
+  const base = safeHttpsUrl(source.homepage);
+  if (!base) return [];
+  const candidates = [new URL("/robots.txt", base).href, new URL("/sitemap.xml", base).href, new URL("/sitemap_index.xml", base).href];
+  const found = [];
+  for (const candidate of candidates) {
+    try {
+      const url = safeHttpsUrl(candidate);
+      if (!url || !hostAllowed(url, hosts)) continue;
+      const response = await fetchAllowlisted(url.href, hosts, { Accept: "text/plain,application/xml,text/xml,*/*;q=0.8" });
+      if (!response.ok) continue;
+      const body = await response.text();
+      if (body.length > 2_000_000) continue;
+      if (url.pathname.endsWith("robots.txt")) {
+        for (const match of body.matchAll(/^\s*Sitemap:\s*(\S+)/gim)) {
+          const sitemap = safeHttpsUrl(match[1]);
+          if (sitemap && hostAllowed(sitemap, hosts)) found.push(sitemap.href);
+        }
+      } else found.push(url.href);
+    } catch (error) { console.warn("Sitemap discovery failed:", source.slug, error.message); }
+  }
+  return [...new Set(found)].slice(0, 8);
+}
+
+function extractSitemapLocations(xml, base, hosts) {
+  const urls = [];
+  for (const match of xml.matchAll(/<loc[^>]*>\s*([\s\S]*?)\s*<\/loc>/gi)) {
+    const url = safeHttpsUrl(absoluteUrl(decodeXml(match[1]), base));
+    if (url && hostAllowed(url, hosts)) urls.push(url.href);
+  }
+  return [...new Set(urls)];
+}
+
+async function collectSitemapBatch(env, source) {
+  const hosts = parseJsonArray(source.feed_hosts_json);
+  const state = await env.DB.prepare("SELECT sitemap_urls_json,next_index FROM source_sitemap_state WHERE source_slug=?").bind(source.slug).first();
+  let sitemapUrls = state?.sitemap_urls_json ? parseJsonArray(state.sitemap_urls_json) : [];
+  if (!sitemapUrls.length) {
+    for (const sitemapUrl of await discoverSitemapUrls(source)) {
+      try {
+        const response = await fetchAllowlisted(sitemapUrl, hosts, { Accept: "application/xml,text/xml,*/*;q=0.8" });
+        if (!response.ok) continue;
+        const body = await response.text();
+        if (body.length > 2_000_000) continue;
+        const locations = extractSitemapLocations(body, sitemapUrl, hosts);
+        if (/<sitemapindex\b/i.test(body)) {
+          for (const child of locations.slice(0, 5)) {
+            const childResponse = await fetchAllowlisted(child, hosts, { Accept: "application/xml,text/xml,*/*;q=0.8" });
+            if (!childResponse.ok) continue;
+            const childBody = await childResponse.text();
+            if (childBody.length <= 2_000_000) sitemapUrls.push(...extractSitemapLocations(childBody, child, hosts));
+          }
+        } else sitemapUrls.push(...locations);
+      } catch (error) { console.warn("Sitemap read failed:", source.slug, error.message); }
+      if (sitemapUrls.length >= 1000) break;
+    }
+    sitemapUrls = [...new Set(sitemapUrls)].filter((url) => !/\.(?:jpg|jpeg|png|gif|webp|svg|css|js|xml|pdf|zip|rar|7z)(?:$|\?)/i.test(new URL(url).pathname));
+  }
+  if (!sitemapUrls.length) return { items: [], nextIndex: 0, discovered: 0 };
+  const start = Number(state?.next_index || 0) % sitemapUrls.length;
+  const batch = sitemapUrls.slice(start, start + 5);
+  const items = [];
+  for (const pageUrl of batch) {
+    try {
+      const response = await fetchAllowlisted(pageUrl, hosts, { Accept: "text/html,application/xhtml+xml" });
+      if (!response.ok) continue;
+      const length = Number(response.headers.get("content-length") || 0);
+      if (length > 2_000_000) continue;
+      const body = await response.text();
+      if (body.length > 2_000_000 || !/html/i.test(response.headers.get("content-type") || "text/html")) continue;
+      const metadata = await parseHtmlMetadata(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), pageUrl);
+      const title = cleanString(metadata.title, 200).replace(/\s*[|｜–—-]\s*[^|｜–—-]{1,80}$/, "").trim();
+      if (!title || /^(首页|home|登录|注册|搜索|分类|游戏大全|404|not found)$/i.test(title)) continue;
+      items.push({
+        title, description: cleanString(metadata.description, 4000), cover_url: metadata.cover_url || null,
+        category: source.kind || "未分类",
+        game_type: source.kind === "online" || source.kind === "retro" ? source.kind : "pc",
+        source_slug: source.slug, source_url: pageUrl, tags: metadata.tags || [], downloads: [],
+        play_url: (source.kind === "online" || source.kind === "retro") ? pageUrl : null, embed_allowed: false
+      });
+    } catch (error) { console.warn("Sitemap detail failed:", source.slug, error.message); }
+  }
+  const nextIndex = start + batch.length >= sitemapUrls.length ? 0 : start + batch.length;
+  await env.DB.prepare("INSERT INTO source_sitemap_state(source_slug,sitemap_urls_json,next_index,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(source_slug) DO UPDATE SET sitemap_urls_json=excluded.sitemap_urls_json,next_index=excluded.next_index,updated_at=CURRENT_TIMESTAMP")
+    .bind(source.slug, JSON.stringify(sitemapUrls), nextIndex).run();
+  return { items, nextIndex, discovered: sitemapUrls.length };
+}
+
 async function collectFeeds(env) {
   if (!env.DB) return { collected: 0 };
-  const sources = await env.DB.prepare("SELECT * FROM sources WHERE enabled=1 AND feed_url IS NOT NULL AND feed_format IS NOT NULL LIMIT 30").all();
+  const sources = await env.DB.prepare("SELECT * FROM sources WHERE enabled=1 AND feed_url IS NOT NULL AND feed_format IS NOT NULL ORDER BY slug").all();
   let collected = 0;
   const sourceResults = [];
   for (const source of (sources.results || [])) {
@@ -730,6 +821,11 @@ async function collectFeeds(env) {
           items = parseRss(body, source.slug);
         }
       }
+      if (source.feed_format === "html" && items.length < 20) {
+        const sitemapBatch = await collectSitemapBatch(env, source);
+        items.push(...sitemapBatch.items);
+        sourceResults.push({ slug: source.slug, sitemap_discovered: sitemapBatch.discovered, sitemap_next_index: sitemapBatch.nextIndex });
+      }
       const seenItemUrls = new Set();
       items = items.filter((item) => {
         const url = item.source_url || item.url || "";
@@ -747,7 +843,9 @@ async function collectFeeds(env) {
       console.error(`Feed ${source.slug} failed:`, error.message);
     }
   }
-  return { collected, sources: sourceResults };
+  const configured = await env.DB.prepare("SELECT COUNT(*) AS total FROM sources WHERE enabled=1").first();
+  const crawled = await env.DB.prepare("SELECT COUNT(*) AS total FROM sources WHERE enabled=1 AND feed_url IS NOT NULL AND feed_format IS NOT NULL").first();
+  return { collected, enabled_sources: Number(configured?.total || 0), crawlable_sources: Number(crawled?.total || 0), sources: sourceResults };
 }
 
 export default {
