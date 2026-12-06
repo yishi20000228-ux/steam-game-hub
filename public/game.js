@@ -90,7 +90,7 @@
         ? `<button type="button" class="detail-hero-cta" data-frame-url="${esc(primarySource.source_url)}" data-frame-title="${esc(game.title)}" data-frame-mode="${isOnline ? "play" : "source"}">${isOnline ? "在本站尝试游玩" : "本站内查看资源"} ↗</button>`
         : (authorized[0]
           ? `<a class="detail-hero-cta" href="/api/download/${Number(authorized[0].id)}">本站下载游戏 ↓</a>`
-          : '<a class="detail-hero-cta muted" href="#routes">查看可用路线</a>'));
+          : '<a class="detail-hero-cta muted" href="#routes">查看可用路线</a>')));
       const description = game.description
         ? `<p>${esc(game.description)}</p>`
         : '<p class="description-missing">资源站暂未提供可用的文字介绍。可以通过下方资源站页面查看完整介绍。</p>';
