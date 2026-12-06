@@ -718,8 +718,13 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
   const originalPage = originalPageFromReferer(request, requestUrl, proxyPath, hosts, sourceHomepage || target.href);
   const upstreamHeaders = new Headers({
     Accept: request.headers.get("Accept") || "text/html,application/xhtml+xml,application/json,*/*;q=0.8",
-    "User-Agent": "Mozilla/5.0 (compatible; SteamGameHub/1.0; +game discovery)"
+    "User-Agent": cleanString(request.headers.get("user-agent"), 300) || "Mozilla/5.0"
   });
+  // Keep the browser's client hints so Steam can serve the same page variant it would normally serve.
+  for (const key of ["sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform", "sec-fetch-dest", "sec-fetch-mode", "sec-fetch-site", "sec-fetch-user"]) {
+    const value = request.headers.get(key);
+    if (value && value.length <= 512) upstreamHeaders.set(key, value);
+  }
   if (originalPage) {
     upstreamHeaders.set("Origin", originalPage.origin);
     upstreamHeaders.set("Referer", originalPage.href);
