@@ -14,7 +14,7 @@
       <div class="source-route-copy"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span><small>${isPlay ? "在线游戏入口" : "原站详情 / 资源页面"}</small></div>
       <div class="source-route-actions">
         <a class="route-action primary" href="${sourceUrl}" target="_blank" rel="noopener noreferrer">${isPlay ? "开始游玩 ↗" : "原站打开 ↗"}</a>
-        <a class="route-action secondary" href="${esc(proxyHref(source))}" target="_blank" rel="noopener noreferrer">本站中转</a>
+        <a class="route-action secondary" href="${esc(proxyHref(source))}" target="_blank" rel="noopener noreferrer">代理中转（测试）</a>
       </div>
     </article>`;
   };
