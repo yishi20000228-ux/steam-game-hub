@@ -130,3 +130,17 @@ CREATE TABLE IF NOT EXISTS source_collection_stats (
  last_discovered INTEGER NOT NULL DEFAULT 0,
  last_error TEXT
 );
+
+
+CREATE TABLE IF NOT EXISTS game_metadata_state (
+  game_id INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending',
+  provider TEXT,
+  match_confidence REAL,
+  next_retry_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_error TEXT,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_game_metadata_state_due
+  ON game_metadata_state(status, next_retry_at, attempts);
