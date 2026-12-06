@@ -80,6 +80,7 @@
       "download_hosts": [],
       "html_selectors": {
         "catalog_urls": [
+          "https://www.crazygames.com/sitemap/games/1",
           "https://www.crazygames.com/new",
           "https://www.crazygames.com/hot",
           "https://www.crazygames.com/updated",
@@ -157,7 +158,11 @@
         "poki.com"
       ],
       "download_hosts": [],
-      "html_selectors": {},
+      "html_selectors": {
+        "catalog_urls": [
+          "https://poki.com/en/all-games"
+        ]
+      },
       "download_links_authorized": false
     },
     {
