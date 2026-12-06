@@ -144,6 +144,8 @@ async function searchGames(request, env, ctx) {
   const where = ["g.status = 'published'", "EXISTS (SELECT 1 FROM game_sources free_gs JOIN sources free_s ON free_s.slug=free_gs.source_slug WHERE free_gs.game_id=g.id AND free_s.slug != 'steam' AND free_s.enabled=1)"];
   const binds = [];
   if (type === "mobile") { where.push("EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='mobile')"); }
+  else if (type === "pc") { where.push("(g.game_type='pc' OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='pc'))"); }
+  else if (type === "online") { where.push("(g.game_type='online' OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='browser'))"); }
   else if (ALLOWED_GAME_TYPES.has(type)) { where.push("g.game_type = ?"); binds.push(type); }
   if (sourceSlug) { where.push("EXISTS (SELECT 1 FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND s.slug=?)"); binds.push(sourceSlug); }
   if (tag) {
