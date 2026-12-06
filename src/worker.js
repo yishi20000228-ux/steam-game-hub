@@ -732,7 +732,7 @@ async function discoverSitemapUrls(source) {
       const url = safeHttpsUrl(candidate);
       if (!url || !hostAllowed(url, hosts)) continue;
       const response = await fetchAllowlisted(url.href, hosts, { Accept: "text/plain,application/xml,text/xml,*/*;q=0.8" });
-      if (!response.ok) continue;
+      if (!response.ok) throw new Error("Feed 请求失败 HTTP " + response.status + ": " + feedUrl.href);
       const body = await response.text();
       if (body.length > 2_000_000) continue;
       if (url.pathname.endsWith("robots.txt")) {
@@ -832,7 +832,15 @@ async function collectFeeds(env) {
   for (const source of (sources.results || [])) {
     const feedUrl = safeHttpsUrl(source.feed_url);
     const feedHosts = parseJsonArray(source.feed_hosts_json);
-    if (!feedUrl || !hostAllowed(feedUrl, feedHosts)) continue;
+    if (!feedUrl || !hostAllowed(feedUrl, feedHosts)) {
+      const reason = !feedUrl ? "采集地址不是可用的 HTTPS 地址" : "采集地址不在来源主机白名单中";
+      sourceResults.push({ slug: source.slug, status: "blocked", error: reason });
+      try {
+        await env.DB.prepare("INSERT INTO source_collection_stats(source_slug,last_run_at,last_status,last_error) VALUES (?,CURRENT_TIMESTAMP,'blocked',?) ON CONFLICT(source_slug) DO UPDATE SET last_run_at=CURRENT_TIMESTAMP,last_status='blocked',last_error=excluded.last_error")
+          .bind(source.slug, reason).run();
+      } catch {}
+      continue;
+    }
     try {
       let items = [];
       if (source.feed_format === "html") {
@@ -852,7 +860,7 @@ async function collectFeeds(env) {
           for (let pageIndex = 0; pageIndex < 3 && pageUrl && !visitedPages.has(pageUrl); pageIndex++) {
             visitedPages.add(pageUrl);
             const response = await fetchAllowlisted(pageUrl, feedHosts, { Accept: "text/html,application/xhtml+xml,application/json,application/rss+xml,application/xml,text/xml;q=0.9" });
-            if (!response.ok) break;
+            if (!response.ok) throw new Error("目录请求失败 HTTP " + response.status + ": " + pageUrl);
             const feedLength = Number(response.headers.get("content-length") || 0);
             if (feedLength > 5_000_000) break;
             const body = await response.text();
@@ -876,7 +884,7 @@ async function collectFeeds(env) {
           const jsonUrl = safeHttpsUrl(rawJsonUrl);
           if (!jsonUrl || !hostAllowed(jsonUrl, feedHosts)) continue;
           const jsonResponse = await fetchAllowlisted(jsonUrl.href, feedHosts, { Accept: "application/json,text/plain,*/*;q=0.8" });
-          if (jsonResponse.ok) { const jsonBody = await jsonResponse.text(); if (jsonBody.length <= 5000000) items.push(...parseJsonCatalog(jsonBody, source, jsonUrl.href)); }
+          if (!jsonResponse.ok) throw new Error("JSON 接口请求失败 HTTP " + jsonResponse.status + ": " + jsonUrl.href); const jsonBody = await jsonResponse.text(); if (jsonBody.length <= 5000000) items.push(...parseJsonCatalog(jsonBody, source, jsonUrl.href));
         }
       } else {
         const response = await fetchAllowlisted(feedUrl.href, feedHosts, { Accept: "text/html,application/xhtml+xml,application/json,application/rss+xml,application/xml,text/xml;q=0.9" });
