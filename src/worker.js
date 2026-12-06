@@ -932,7 +932,7 @@ async function collectFeeds(env, onlySourceSlug = null) {
             if (body.length > 5_000_000) break;
             const jsonItems = parseJsonCatalog(body, source, pageUrl);
             const pageItems = jsonItems.length ? jsonItems : await parseHtmlCatalog(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), source, pageUrl);
-            items.push(...pageItems.map((item) => ({ ...item, game_type: /\\/j2me\\/?(?:\\?|$)/i.test(catalogUrl) ? "mobile" : item.game_type, cover_source_slug: source.slug,
+            items.push(...pageItems.map((item) => ({ ...item, game_type: /\/j2me\/?(?:\?|$)/i.test(catalogUrl) ? "mobile" : item.game_type, cover_source_slug: source.slug,
               play_url: (source.kind === "online" || source.kind === "retro") ? (item.source_url || null) : null,
               embed_allowed: false, downloads: [] })));
             const nextPage = await findNextCatalogPage(body, source, pageUrl);
