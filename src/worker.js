@@ -704,10 +704,19 @@ async function findNextCatalogPage(body, source, currentUrl) {
       element.onEndTag(() => {
         if (!current || nextUrl) { current = null; return; }
         const url = safeHttpsUrl(current.href);
-        const pageParam = new URL(currentUrl).searchParams.get("pn");
-        const candidateParam = url?.searchParams.get("pn");
-        const isSequentialPage = pageParam !== null && candidateParam !== null &&
-          Number(candidateParam) === Number(pageParam) + 1;
+        const currentPageUrl = new URL(currentUrl);
+        const pageKeys = ["pn", "page", "paged", "p"];
+        const isSequentialQueryPage = !!url && pageKeys.some((key) => {
+          const pageParam = currentPageUrl.searchParams.get(key);
+          const candidateParam = url.searchParams.get(key);
+          return pageParam !== null && candidateParam !== null &&
+            Number.isFinite(Number(pageParam)) && Number(candidateParam) === Number(pageParam) + 1;
+        });
+        const currentPathPage = currentPageUrl.pathname.match(/\\/page\\/(\\d+)\\/?$/i);
+        const candidatePathPage = url?.pathname.match(/\\/page\\/(\\d+)\\/?$/i);
+        const isSequentialPathPage = !!currentPathPage && !!candidatePathPage &&
+          Number(candidatePathPage[1]) === Number(currentPathPage[1]) + 1;
+        const isSequentialPage = isSequentialQueryPage || isSequentialPathPage;
         const isNext = isSequentialPage || current.rel.split(/\\s+/).includes("next") ||
           /(^|\\s)(next|next-page|pagination-next|older)(\\s|$)/.test(current.cls) ||
           /下一页|下页|next|older posts/i.test(current.label);
