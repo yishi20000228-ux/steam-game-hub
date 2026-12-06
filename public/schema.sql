@@ -105,3 +105,13 @@ INSERT OR IGNORE INTO sources (slug, name, homepage, kind, image_hosts_json, dow
 ('board-games', '桌游合集', 'https://game.hullqin.cn/', 'online', '["hullqin.cn"]', '[]'),
 ('xkkgame', '小可游戏资源库', 'https://www.xkkgame.com/category/pcgames', 'pc', '["xkkgame.com"]', '[]'),
 ('gamebzk', 'GameBZK', 'https://gamebzk.com/', 'pc', '["gamebzk.com"]', '[]');
+
+CREATE TABLE IF NOT EXISTS source_collection_stats (
+ source_slug TEXT PRIMARY KEY REFERENCES sources(slug),
+ last_run_at TEXT,
+ last_status TEXT NOT NULL DEFAULT 'never',
+ last_found INTEGER NOT NULL DEFAULT 0,
+ last_imported INTEGER NOT NULL DEFAULT 0,
+ last_discovered INTEGER NOT NULL DEFAULT 0,
+ last_error TEXT
+);
