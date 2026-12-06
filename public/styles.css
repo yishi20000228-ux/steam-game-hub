@@ -303,3 +303,30 @@ body{background:#f5f7fb;color:#172033}
  .source-viewer-note{height:44px;padding:6px 9px;font-size:8px}
  .detail-instruction-body{padding:12px;font-size:11px}
 }
+
+
+/* Deterministic generated cover art: never leave a game card or detail poster blank. */
+.cover-fallback[hidden],.detail-poster-fallback[hidden]{display:none!important}
+.generated-cover{position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;width:100%;height:100%;min-height:190px;overflow:hidden;padding:clamp(16px,3vw,28px);box-sizing:border-box;color:#fff;text-align:left;background:#18243c}
+.generated-cover::before,.generated-cover::after{content:"";position:absolute;z-index:-1;pointer-events:none;border:1px solid #ffffff35;border-radius:50%;}
+.generated-cover::before{width:78%;aspect-ratio:1;right:-20%;top:7%;box-shadow:0 0 0 22px #ffffff08,0 0 0 48px #ffffff06}
+.generated-cover::after{width:48%;aspect-ratio:1;left:-18%;bottom:-22%;background:#ffffff0b}
+.generated-cover-p0{background:linear-gradient(145deg,#32245e,#8052a6 56%,#d16b8c)}
+.generated-cover-p1{background:linear-gradient(145deg,#123b62,#287fa1 58%,#5fc2c0)}
+.generated-cover-p2{background:linear-gradient(145deg,#174b45,#2c8a75 58%,#a1bd67)}
+.generated-cover-p3{background:linear-gradient(145deg,#65351e,#bd6d36 58%,#e0b75e)}
+.generated-cover-p4{background:linear-gradient(145deg,#5a2444,#ad4c76 58%,#e39a83)}
+.generated-cover-p5{background:linear-gradient(145deg,#202f68,#4d64a8 58%,#8d9fce)}
+.generated-cover-brand{font-size:10px;font-weight:900;letter-spacing:2px;color:#ffffffc9}
+.generated-cover-brand i,.generated-cover-meta i{font-style:normal;color:#ffffff85;padding:0 4px}
+.generated-cover-orbit{position:absolute;width:58%;aspect-ratio:1;right:5%;top:19%;border:1px solid #ffffff55;border-radius:50%;transform:rotate(-25deg)}
+.generated-cover-orbit::before,.generated-cover-orbit::after{content:"";position:absolute;border:1px solid #ffffff35;border-radius:50%;inset:12% -12%;transform:rotate(55deg)}
+.generated-cover-orbit::after{inset:25% -25%;transform:rotate(-55deg)}
+.generated-cover-emblem{align-self:flex-end;margin:2px 6% -2px 0;font-size:clamp(48px,8vw,82px);filter:drop-shadow(0 10px 18px #0005)}
+.generated-cover-title{display:-webkit-box;max-width:100%;overflow:hidden;-webkit-line-clamp:3;-webkit-box-orient:vertical;font-size:clamp(18px,2.2vw,27px);line-height:1.28;font-weight:900;text-shadow:0 3px 14px #0006;overflow-wrap:anywhere}
+.generated-cover-meta{font-size:11px;color:#ffffffd9;font-weight:700}
+.generated-cover-foot{font-size:8px;letter-spacing:1.5px;color:#ffffff8c}
+.detail-poster-fallback.generated-cover{min-height:0;align-items:flex-start;justify-content:space-between;padding:18px}
+.detail-poster-fallback .generated-cover-emblem{font-size:clamp(38px,5vw,62px)}
+.detail-poster-fallback .generated-cover-title{font-size:clamp(16px,2vw,22px)}
+@media(max-width:760px){.generated-cover{padding:13px}.generated-cover-brand{font-size:8px}.generated-cover-emblem{font-size:44px}.generated-cover-title{font-size:18px}.generated-cover-meta{font-size:9px}.generated-cover-foot{font-size:7px}.detail-poster-fallback.generated-cover{padding:10px}}
