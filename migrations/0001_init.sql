@@ -82,7 +82,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS games_fts USING fts5(
   description,
   tags,
   game_id UNINDEXED,
-  tokenize = 'trigram'
+  tokenize = 'unicode61'
 );
 
 -- 资源站目录：默认禁用自动采集，必须在管理员导入配置中设置已授权的 feed/API 后再启用。
