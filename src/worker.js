@@ -810,7 +810,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
       }
     }).on("head", { element(element) { element.prepend(proxyScript, { html: true }); } });
     const headers = new Headers({ "content-type": contentType, "cache-control": "no-store", "x-content-type-options": "nosniff" });
-    appendProxyCookies(headers, upstream.headers, finalUrl.hostname, steam ? "/api/steam/page" : "/api/source-proxy/" + encodeURIComponent(slug), hosts);
+    appendProxyCookies(headers, upstream.headers, finalUrl.hostname, proxyPath, hosts, redirectCookies);
     return rewriter.transform(new Response(upstream.body, { status, headers }));
   }
   const headers = new Headers();
