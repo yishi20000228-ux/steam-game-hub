@@ -128,7 +128,7 @@
       "slug": "vmos",
       "name": "VMOS 云手机",
       "homepage": "https://shouji.vmos.cn/",
-      "kind": "online",
+      "kind": "mobile",
       "enabled": true,
       "feed_url": "https://shouji.vmos.cn/",
       "feed_format": "html",
