@@ -126,3 +126,8 @@ body{background:#f5f7fb;color:#172033}
  .action-btn{font-size:10px;padding:7px 8px}
  .footer{padding:20px 14px}
 }
+
+.detail-route-group{display:grid;gap:7px;margin:9px 0}
+.detail-route-group .detail-route{margin:0}
+.detail-route-group .detail-route:first-child{border-color:#b9c9e6;background:#f1f6ff}
+.detail-route-group .detail-route:first-child strong{color:#315fc8}
