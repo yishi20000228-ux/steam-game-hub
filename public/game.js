@@ -64,9 +64,18 @@
       const description = game.description
         ? `<p>${esc(game.description)}</p>`
         : '<p class="description-missing">资源站暂未提供可用的文字介绍。可以通过下方资源站页面查看完整介绍。</p>';
-      const instructions = game.instructions
-        ? `<div class="detail-instruction-body">${esc(game.instructions)}</div>`
-        : '<div class="detail-instruction-empty">暂未采集到这款游戏专属的操作说明。请先查看游戏开始画面或游戏内 Controls / 按键设置；采集到资源站提供的操作信息后会显示在这里。</div>';
+      const instructionHints = {
+        "Fruit Ninja": "鼠标左键或触屏拖动切开水果；尽量连续切中多个水果；避免切到炸弹。",
+        "Slither.io": "移动鼠标控制蛇的方向；按住鼠标左键或空格键加速。加速会消耗体积，注意避开其他蛇。",
+        "Slow Roads": "进入游戏后打开 Settings / Controls 查看当前版本的车辆控制键；通常使用方向键或 WASD 操控，具体以游戏内提示为准。",
+        "Counter-Strike 1.6": "W/A/S/D 移动；鼠标瞄准和射击；R 换弹；Space 跳跃；1/2 切换武器；E 使用/交互。服务器或游戏模式可能更改按键。",
+        "Contra": "方向键移动；模拟器的 A/B 按钮对应游戏内攻击或跳跃；Start 开始/暂停。实际映射以模拟器屏幕上的按键设置为准。",
+        "Super Mario": "方向键左右移动；模拟器的 A/B 按钮对应游戏内跳跃或加速；Start 开始/暂停。实际映射以模拟器屏幕上的按键设置为准。"
+      };
+      const instructionText = game.instructions || instructionHints[game.title_en] || "";
+      const instructions = instructionText
+        ? `<div class="detail-instruction-body">${esc(instructionText)}</div>`
+        : '<div class="detail-instruction-empty">暂未采集到这款游戏专属的操作说明。请查看游戏开始画面或游戏内 Controls / 按键设置；采集到资源站提供的操作信息后会显示在这里。</div>';
       const downloadContent = [
         ...authorized.map(authorizedCard),
         ...downloadSources.map(source => routeCard(source, "source"))
