@@ -114,8 +114,8 @@ async function searchGames(request, env) {
   }));
   let finalItems = items;
   let finalTotal = Number(count?.total || 0);
-  // 本地目录没有命中时，补充 Steam 商店实时检索，提供真实可打开的游戏详情页。
-  if (q && !items.length && !tag && !sourceSlug && (!type || type === "pc")) {
+  // 只有用户明确筛选 Steam 时才调用 Steam 实时搜索；全站搜索必须保留多来源结果与站点搜索入口。
+  if (q && !items.length && !tag && sourceSlug === "steam" && (!type || type === "pc")) {
     try {
       const steamUrl = new URL("https://store.steampowered.com/api/storesearch/");
       steamUrl.search = new URLSearchParams({ term: q, l: "schinese", cc: "cn" }).toString();
@@ -657,7 +657,8 @@ async function collectFeeds(env) {
           play_url: (source.kind === "online" || source.kind === "retro") ? (item.source_url || null) : null,
           embed_allowed: false, downloads: [] }));
         // 详情页补充简介、封面和关键词；文件链接只从显式授权且命中下载主机白名单的页面中提取。
-        for (const item of items.slice(0, 8)) {
+        // 每个来源最多读取 1 个详情页，避免 17 个来源在 Workers Free 的子请求额度内超限。
+        for (const item of items.slice(0, 1)) {
           if (!item.source_url) continue;
           try {
             const detail = await fetchAllowlisted(item.source_url, feedHosts, { Accept: "text/html,application/xhtml+xml" });
