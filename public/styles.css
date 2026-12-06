@@ -263,3 +263,12 @@ body{background:#f5f7fb;color:#172033}
  .detail-facts span:nth-child(n+4){display:none}
  .detail-source-grid{grid-template-columns:1fr}
 }
+
+.authorized-card{grid-template-columns:38px minmax(0,1fr) auto}
+.authorized-card .source-route-mark{grid-column:1;grid-row:1}
+.authorized-card .source-route-copy{grid-column:2;grid-row:1}
+.authorized-card .source-route-actions{grid-column:3;grid-row:1;margin:0}
+@media(max-width:760px){
+ .authorized-card{grid-template-columns:32px minmax(0,1fr)}
+ .authorized-card .source-route-actions{grid-column:2;grid-row:2;margin-top:3px}
+}
