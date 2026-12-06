@@ -1216,6 +1216,50 @@ function inferMetadataTags(game, values = [], platforms = []) {
   for (const [tag, pattern] of rules) if (pattern.test(text)) tags.add(tag);
   return [...tags].filter(Boolean).slice(0, 30);
 }
+
+let igdbTokenCache = null;
+async function getIgdbToken(env) {
+  const clientId = env.IGDB_CLIENT_ID;
+  const clientSecret = env.IGDB_CLIENT_SECRET;
+  if (!clientId || !clientSecret) return null;
+  if (igdbTokenCache && igdbTokenCache.expiresAt > Date.now() + 60000) return igdbTokenCache.token;
+  const tokenUrl = new URL("https://id.twitch.tv/oauth2/token");
+  tokenUrl.search = new URLSearchParams({ client_id:clientId, client_secret:clientSecret, grant_type:"client_credentials" }).toString();
+  const response = await fetch(tokenUrl, { method:"POST" });
+  if (!response.ok) return null;
+  const data = await response.json();
+  if (!data.access_token) return null;
+  igdbTokenCache = { token:data.access_token, expiresAt:Date.now() + Number(data.expires_in || 3600) * 1000 };
+  return igdbTokenCache.token;
+}
+async function enrichIgdbMetadata(game, env) {
+  const clientId = env.IGDB_CLIENT_ID;
+  const token = await getIgdbToken(env);
+  if (!clientId || !token) return null;
+  const query = cleanString(game.title_en || game.title, 100).replace(/[\r\n]/g," ").replace(/\\/g,"\\\\").replace(/"/g,'\\"');
+  if (!query) return null;
+  const response = await fetch("https://api.igdb.com/v4/games", {
+    method:"POST",
+    headers:{ "Client-ID":clientId, Authorization:"Bearer "+token, "Content-Type":"text/plain" },
+    body:'search "'+query+'"; fields name,summary,genres.name,platforms.name,cover.url; limit 10;'
+  });
+  if (!response.ok) return null;
+  const results = await response.json();
+  const wanted = new Set([normalizeMetadataTitle(game.title),normalizeMetadataTitle(game.title_en)].filter(Boolean));
+  const exact = (Array.isArray(results) ? results : []).filter((item) => wanted.has(normalizeMetadataTitle(item.name)));
+  if (exact.length !== 1) return null;
+  const item = exact[0];
+  const steamSource = await getSource(env,"steam");
+  const coverHosts = steamSource ? parseJsonArray(steamSource.image_hosts_json) : ["images.igdb.com"];
+  let cover = null;
+  const rawCover = item.cover?.url ? "https:" + String(item.cover.url).replace(/^https?:/,"").replace("/t_thumb/","/t_cover_big/") : "";
+  const coverUrl = safeHttpsUrl(rawCover);
+  if (coverUrl && hostAllowed(coverUrl,coverHosts)) cover=coverUrl.href;
+  const genres = Array.isArray(item.genres) ? item.genres.map((entry)=>entry.name).filter(Boolean) : [];
+  const platforms = Array.isArray(item.platforms) ? item.platforms.map((entry)=>entry.name).filter(Boolean) : [];
+  return { description:cleanString(item.summary || "",5000), cover_url:cover, tags:[...genres,...platforms].slice(0,30), category:genres[0] || "", provider:"igdb" };
+}
+
 async function enrichSteamMetadata(game, env) {
   if (game.game_type !== "pc") return null;
   const query = cleanString(game.title_en || game.title, 100);
@@ -1309,6 +1353,18 @@ async function enrichMissingGameMetadata(env, limit = 2) {
           }
           collectedTags.push(...(meta.tags || []));
         } catch(error) { console.warn("Metadata source detail failed",source.slug,error?.message || error); }
+      }
+      if (!description || !coverUrl || !collectedTags.length) {
+        try {
+          const igdb=await enrichIgdbMetadata(game,env);
+          if (igdb) {
+            if (!description && igdb.description) description=igdb.description;
+            if (!coverUrl && igdb.cover_url) { coverUrl=igdb.cover_url; coverSource="steam"; }
+            collectedTags.push(...igdb.tags);
+            category ||= igdb.category;
+            provider ||= igdb.provider;
+          }
+        } catch(error) { console.warn("IGDB metadata enrichment failed",game.title,error?.message || error); }
       }
       if ((!description || !coverUrl || !collectedTags.length) && game.game_type==="pc") {
         try {
