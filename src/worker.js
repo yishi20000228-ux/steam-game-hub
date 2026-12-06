@@ -1,7 +1,7 @@
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const MAX_IMPORT_BYTES = 1_000_000;
 const MAX_IMPORT_GAMES = 500;
-const ALLOWED_GAME_TYPES = new Set(["pc", "online", "retro"]);
+const ALLOWED_GAME_TYPES = new Set(["pc", "mobile", "online", "retro"]);
 
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extraHeaders } });
@@ -77,7 +77,7 @@ async function searchGames(request, env) {
   const offset = (page - 1) * limit;
   const where = ["g.status = 'published'", "EXISTS (SELECT 1 FROM game_sources free_gs JOIN sources free_s ON free_s.slug=free_gs.source_slug WHERE free_gs.game_id=g.id AND free_s.slug != 'steam' AND free_s.enabled=1)"];
   const binds = [];
-  if (type === "mobile") { where.push("(g.category LIKE '%手机%' OR EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id AND (t.name LIKE '%手机%' OR lower(t.name) LIKE '%mobile%')))"); }
+  if (type === "mobile") { where.push("(g.game_type = 'mobile' OR g.category LIKE '%手机%' OR EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id AND (t.name LIKE '%手机%' OR lower(t.name) LIKE '%mobile%' OR lower(t.name) LIKE '%android%' OR t.name LIKE '%手游%')))"); }
   else if (ALLOWED_GAME_TYPES.has(type)) { where.push("g.game_type = ?"); binds.push(type); }
   if (sourceSlug) { where.push("EXISTS (SELECT 1 FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND s.slug=?)"); binds.push(sourceSlug); }
   if (tag) {
@@ -564,7 +564,7 @@ async function parseHtmlCatalog(response, source, baseOverride) {
       description: "",
       cover_url: record.cover_url || null,
       category: source.kind || "未分类",
-      game_type: source.kind === "online" || source.kind === "retro" ? source.kind : "pc",
+      game_type: source.kind === "mobile" ? "mobile" : (source.kind === "online" || source.kind === "retro" ? source.kind : "pc"),
       source_slug: source.slug,
       source_url: record.source_url,
       tags: [],
@@ -623,7 +623,7 @@ async function parseHtmlCatalog(response, source, baseOverride) {
     description: cleanString(record.description, 4000),
     cover_url: record.cover_url || null,
     category: source.kind || "未分类",
-    game_type: source.kind === "online" || source.kind === "retro" ? source.kind : "pc",
+    game_type: source.kind === "mobile" ? "mobile" : (source.kind === "online" || source.kind === "retro" ? source.kind : "pc"),
     source_slug: source.slug,
     source_url: record.source_url || base,
     tags: record.tags,
@@ -812,7 +812,7 @@ async function collectSitemapBatch(env, source) {
       items.push({
         title, description: cleanString(metadata.description, 4000), cover_url: metadata.cover_url || null,
         category: source.kind || "未分类",
-        game_type: source.kind === "online" || source.kind === "retro" ? source.kind : "pc",
+        game_type: source.kind === "mobile" ? "mobile" : (source.kind === "online" || source.kind === "retro" ? source.kind : "pc"),
         source_slug: source.slug, source_url: pageUrl, tags: metadata.tags || [], downloads: [],
         play_url: (source.kind === "online" || source.kind === "retro") ? pageUrl : null, embed_allowed: false
       });
@@ -867,7 +867,7 @@ async function collectFeeds(env) {
             if (body.length > 5_000_000) break;
             const jsonItems = parseJsonCatalog(body, source, pageUrl);
             const pageItems = jsonItems.length ? jsonItems : await parseHtmlCatalog(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), source, pageUrl);
-            items.push(...pageItems.map((item) => ({ ...item, cover_source_slug: source.slug,
+            items.push(...pageItems.map((item) => ({ ...item, game_type: /\/j2me\/?(?:\?|$)/i.test(catalogUrl) ? "mobile" : item.game_type, cover_source_slug: source.slug,
               play_url: (source.kind === "online" || source.kind === "retro") ? (item.source_url || null) : null,
               embed_allowed: false, downloads: [] })));
             const nextPage = await findNextCatalogPage(body, source, pageUrl);
