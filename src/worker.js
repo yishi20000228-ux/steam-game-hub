@@ -456,7 +456,19 @@ function appendProxyCookies(outputHeaders, upstreamHeaders, targetHost, proxyPat
 function originalPageFromReferer(request, requestUrl, proxyPath, hosts, fallbackUrl) {
   try {
     const referer = new URL(request.headers.get("referer") || "");
-    if (referer.origin === requestUrl.origin && referer.pathname === proxyPath) {
+    let forwardedOrigin = "";
+    const forwardedHost = cleanString(request.headers.get("x-forwarded-host"), 255);
+    const forwardedProto = cleanString(request.headers.get("x-forwarded-proto"), 10).toLowerCase();
+    if (forwardedHost && (forwardedProto === "https" || forwardedProto === "http")) {
+      try {
+        const parsed = new URL(forwardedProto + "://" + forwardedHost);
+        if (!parsed.username && !parsed.password && parsed.pathname === "/" && !parsed.search && !parsed.hash) {
+          forwardedOrigin = parsed.origin;
+        }
+      } catch {}
+    }
+    const validProxyOrigin = referer.origin === requestUrl.origin || (forwardedOrigin && referer.origin === forwardedOrigin);
+    if (validProxyOrigin && referer.pathname === proxyPath) {
       const raw = referer.searchParams.get("url");
       const page = proxyTargetUrl(raw, true);
       if (page && hostAllowed(page, hosts)) return page;
