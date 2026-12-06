@@ -1,6 +1,6 @@
 (() => {
   const $ = (id) => document.getElementById(id);
-  const form = $("search-form"), input = $("search-input"), typeSelect = $("type-select"), sourceSelect = $("source-select");
+  const form = $("search-form"), input = $("search-input"), typeSelect = $("type-select"), steamStoreLink = $("steam-store-link");
   const grid = $("game-grid"), resultCount = $("result-count"), resultsTitle = $("results-title");
   const resultDescription = $("results-description"), tagsBox = $("tag-row"), pagination = $("pagination");
   const apiStatus = $("api-status");
@@ -18,7 +18,7 @@
       page = 1; renderTags(); loadResults();
     }));
   }
-  function typeLabel(type) { return type === "online" ? "在线游玩" : type === "retro" ? "怀旧游戏" : "PC 游戏"; }
+  function typeLabel(type) { return type === "online" ? "在线游玩" : type === "mobile" ? "手机游戏" : type === "retro" ? "怀旧游戏" : "PC 游戏"; }
   function cardHtml(game) {
     const cover = game.cover
       ? `<img loading="lazy" src="${escapeHtml(game.cover)}" alt="${escapeHtml(game.title)}" onerror="this.remove();this.parentElement.querySelector('.cover-fallback').hidden=false">`
@@ -57,7 +57,6 @@
     const query = input.value.trim();
     const params = new URLSearchParams({ q: query, page: String(page), limit: "24" });
     if (typeSelect.value !== "all") params.set("type", typeSelect.value);
-    if (sourceSelect?.value) params.set("source", sourceSelect.value);
     if (activeTag) params.set("tag", activeTag);
     grid.innerHTML = '<div class="state-card">正在搜索数据库…</div>';
     try {
@@ -67,7 +66,7 @@
       total = Number(data.total || 0);
       resultCount.textContent = `${total} 款游戏`;
       resultsTitle.textContent = query ? `“${query}”的搜索结果` : activeTag ? `标签：${activeTag}` : "精选游戏";
-      resultDescription.textContent = data.items.some((item) => item.external) ? "本地目录未命中，以下为 Steam 商店实时搜索结果。" : "覆盖多个游戏资源站；没有本地收录时，可继续跳转到各来源站点搜索。仅在确有授权文件时显示下载按钮。";
+      resultDescription.textContent = "覆盖已接入的免费游戏资源站；Steam 商店保持独立，不混入此处的免费资源搜索结果。";
       apiStatus.textContent = "搜索数据库已连接";
       if (data.items.length) {
         grid.innerHTML = data.items.map(cardHtml).join("");
@@ -100,19 +99,16 @@
     }
   }
   form.addEventListener("submit", (event) => { event.preventDefault(); page = 1; loadResults(); });
-  input.addEventListener("input", () => { clearTimeout(debounceTimer); debounceTimer = setTimeout(() => { page = 1; loadResults(); }, 250); });
+  input.addEventListener("input", () => { if (steamStoreLink) steamStoreLink.href = "https://store.steampowered.com/search/?term=" + encodeURIComponent(input.value.trim()); clearTimeout(debounceTimer); debounceTimer = setTimeout(() => { page = 1; loadResults(); }, 250); });
   typeSelect.addEventListener("change", () => { page = 1; loadResults(); });
-  sourceSelect?.addEventListener("change", () => { page = 1; loadResults(); });
   async function loadSources() {
-    if (!sourceSelect) return;
     try {
       const response = await fetch("/api/sources", { headers: { Accept: "application/json" } });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
-      sourceCatalog = data.items || [];
-      sourceSelect.innerHTML = `<option value="">全部来源</option>` + sourceCatalog.map((source) => `<option value="${escapeHtml(source.slug)}">${escapeHtml(source.name)}</option>`).join("");
+      sourceCatalog = (data.items || []).filter((source) => source.slug !== "steam");
       const directory = $("source-directory");
-      if (directory) directory.innerHTML = (data.items || []).filter((source) => /^https:\/\//i.test(source.homepage || "")).map((source) =>
+      if (directory) directory.innerHTML = sourceCatalog.filter((source) => /^https:\/\//i.test(source.homepage || "")).map((source) =>
         `<a class="source-chip" href="${escapeHtml(source.homepage)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.name)} ↗</a>`
       ).join("");
     } catch (error) { apiStatus.textContent = `来源列表暂不可用：${error.message}`; }
