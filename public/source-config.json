@@ -44,10 +44,10 @@
     {
       "slug": "80joy",
       "name": "80Joy",
-      "homepage": "https://80joy.com/",
+      "homepage": "https://www.80joy.com/",
       "kind": "retro",
       "enabled": true,
-      "feed_url": "https://80joy.com/",
+      "feed_url": "https://www.80joy.com/",
       "feed_format": "html",
       "feed_hosts": [
         "80joy.com"
@@ -270,7 +270,7 @@
     {
       "slug": "xkkgame",
       "name": "小可游戏资源库",
-      "homepage": "https://www.xkkgame.com/category/pcgames",
+      "homepage": "https://www.xkkgame.com/",
       "kind": "pc",
       "enabled": true,
       "feed_url": "https://www.xkkgame.com/category/pcgames",
