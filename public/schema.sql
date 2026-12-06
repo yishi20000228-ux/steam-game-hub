@@ -1,5 +1,3 @@
-PRAGMA foreign_keys = ON;
-
 CREATE TABLE IF NOT EXISTS sources (
   slug TEXT PRIMARY KEY,
   name TEXT NOT NULL,
