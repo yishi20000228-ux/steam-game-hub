@@ -214,10 +214,11 @@ async function searchGames(request, env, ctx) {
   return response;
 }
 
-async function getGame(slug, env, ctx) {
+async function getGame(slug, env, ctx, request) {
   const cacheKey = new Request("https://cache.local/api/game/" + encodeURIComponent(slug));
   const cached = await caches.default.match(cacheKey);
   if (cached) return cached;
+  await ensureCatalogSeed(request, env);
   const row = await env.DB.prepare(`
     SELECT g.*,
       (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags
@@ -2247,7 +2248,7 @@ export default {
         const rows = await env.DB.prepare("SELECT s.slug, s.name, s.homepage, s.kind, s.enabled, CASE WHEN s.feed_url IS NOT NULL AND s.feed_format IS NOT NULL THEN 1 ELSE 0 END AS feed_configured, COUNT(DISTINCT CASE WHEN g.status='published' THEN gs.game_id END) AS game_count, MAX(gs.updated_at) AS last_game_updated, st.last_run_at, st.last_status, st.last_found, st.last_imported, st.last_discovered, st.last_error FROM sources s LEFT JOIN game_sources gs ON gs.source_slug=s.slug LEFT JOIN games g ON g.id=gs.game_id LEFT JOIN source_collection_stats st ON st.source_slug=s.slug GROUP BY s.slug ORDER BY s.kind, s.name").all();
         return json({ items: (rows.results || []).map((row) => ({ ...row, enabled: Boolean(row.enabled), feed_configured: Boolean(row.feed_configured), game_count: Number(row.game_count || 0) })) });
       }
-      if (url.pathname.startsWith("/api/game/") && request.method === "GET") { await ensureCatalogSeed(request, env); return getGame(decodeURIComponent(url.pathname.split("/").pop()), env, ctx); }
+      if (url.pathname.startsWith("/api/game/") && request.method === "GET") return getGame(decodeURIComponent(url.pathname.split("/").pop()), env, ctx, request);
       if (url.pathname.startsWith("/api/image/") && request.method === "GET") return imageProxy(Number(url.pathname.split("/").pop()), env, ctx);
       if (url.pathname.startsWith("/api/download/") && ["GET","HEAD"].includes(request.method)) return downloadProxy(request, Number(url.pathname.split("/").pop()), env);
       if (url.pathname === "/api/admin/import" && request.method === "POST") return adminImport(request, env);
