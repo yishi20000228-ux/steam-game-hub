@@ -296,9 +296,6 @@ async function importGames(env, items) {
       const tagRow = await env.DB.prepare("SELECT id FROM tags WHERE name=?").bind(tag).first();
       if (tagRow) await env.DB.prepare("INSERT OR IGNORE INTO game_tags(game_id,tag_id) VALUES (?,?)").bind(game.id, tagRow.id).run();
     }
-    await env.DB.prepare("DELETE FROM games_fts WHERE game_id=?").bind(String(game.id)).run();
-    await env.DB.prepare("INSERT INTO games_fts(title,title_en,description,tags,game_id) VALUES (?,?,?,?,?)")
-      .bind(title, titleEn, cleanString(item.description, 5000), tags.join(" "), String(game.id)).run();
 
     const sourceItems = Array.isArray(item.sources) ? item.sources : (item.source_slug ? [{ slug: item.source_slug, source_url: item.source_url || item.play_url || "" }] : []);
     const gameSourceIds = new Map();
