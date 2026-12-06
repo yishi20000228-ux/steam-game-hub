@@ -331,7 +331,7 @@ const STARTER_GAMES = [
   { title:"慢速公路", title_en:"Slow Roads", description:"轻松驾驶与探索的浏览器游戏。", category:"驾驶", game_type:"online", play_url:"https://slowroads.io/", tags:["驾驶","模拟","休闲","在线小游戏"], sources:[{slug:"slowroads",source_url:"https://slowroads.io/"}] },
   { title:"反恐精英 1.6", title_en:"Counter-Strike 1.6", description:"经典第一人称多人射击游戏的浏览器入口。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/10/header.jpg", cover_source_slug:"byrut", category:"射击", game_type:"online", play_url:"https://play-cs.com/", tags:["射击","FPS","多人","在线游戏"], sources:[{slug:"play-cs",source_url:"https://play-cs.com/"}] },
   { title:"魂斗罗", title_en:"Contra", description:"经典 FC 横版动作射击游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/1018020/header.jpg", cover_source_slug:"byrut", category:"怀旧", game_type:"retro", play_url:"https://www.yikm.net/", tags:["怀旧","街机","动作","射击"], sources:[{slug:"yikm",source_url:"https://www.yikm.net/"}] },
-  { title:"超级马里奥", title_en:"Super Mario", description:"经典 FC 平台跳跃游戏。", category:"怀旧", game_type:"retro", play_url:"https://www.yikm.net/", tags:["怀旧","FC","平台跳跃"], sources:[{slug:"yikm",source_url:"https://www.yikm.net/"}] },
+  { title:"超级马里奥", title_en:"Super Mario", description:"经典 FC 平台跳跃游戏。", category:"怀旧", game_type:"retro", play_url:"https://www.yikm.net/", tags:["怀旧","FC","平台跳跃"], sources:[{slug:"yikm",source_url:"https://www.yikm.net/"},{slug:"emu666",source_url:"https://www.emu666.com/game/super-mario-bros-3"}] },
   { title:"传送门 2", title_en:"Portal 2", description:"以传送门解谜机制为核心的第一人称解谜游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/620/header.jpg", cover_source_slug:"byrut", category:"解谜", game_type:"pc", tags:["解谜","单人","合作","科幻"], sources:[{slug:"byrut"}] },
   { title:"求生之路 2", title_en:"Left 4 Dead 2", description:"合作对抗感染者的经典第一人称射击游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/550/header.jpg", cover_source_slug:"byrut", category:"射击", game_type:"pc", tags:["射击","合作","僵尸","多人"], sources:[{slug:"byrut"}] },
   { title:"泰拉瑞亚", title_en:"Terraria", description:"融合探索、建造、战斗与冒险的 2D 沙盒游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/105600/header.jpg", cover_source_slug:"byrut", category:"沙盒", game_type:"pc", tags:["沙盒","生存","建造","像素"], sources:[{slug:"byrut"}] },
@@ -349,14 +349,15 @@ const STARTER_GAMES = [
   { title:"城市：天际线", title_en:"Cities: Skylines", description:"以城市规划、道路交通和公共服务为核心的城市建造模拟游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/255710/header.jpg", cover_source_slug:"byrut", category:"模拟经营", game_type:"pc", tags:["模拟","经营","建造","城市"], sources:[{slug:"byrut"}] }
 ];
 
+let catalogInitialized = false;
 async function ensureCatalogSeed(request, env) {
-  const count = await env.DB.prepare("SELECT COUNT(*) AS total FROM games WHERE status='published'").first();
-  if (Number(count?.total || 0) >= STARTER_GAMES.length) return;
+  if (catalogInitialized) return;
   const response = await env.ASSETS.fetch(new Request(new URL("/source-config.json", request.url)));
   if (!response.ok) throw new Error("来源配置文件不可用，无法初始化游戏目录");
   const config = await response.json();
   for (const source of (Array.isArray(config.sources) ? config.sources : [])) await upsertSource(env, source);
   await importGames(env, STARTER_GAMES);
+  catalogInitialized = true;
 }
 
 async function adminCollect(request, env) {
