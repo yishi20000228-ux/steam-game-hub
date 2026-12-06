@@ -12,7 +12,8 @@
         "byrutgame.org"
       ],
       "image_hosts": [
-        "byrutgame.org"
+        "byrutgame.org",
+        "cdn.akamai.steamstatic.com"
       ],
       "download_hosts": [
         "byrutgame.org"
