@@ -487,8 +487,8 @@ function parseJsonCatalog(body, source, base) {
   }
   const found=[], visited=new Set();
   const titleKeys=["title","name","game_name","gameName","app_name","appName","displayName"];
-  const urlKeys=["url","link","href","detail_url","detailUrl","permalink","canonical_url","canonicalUrl","game_url","gameUrl"];
-  const imageKeys=["cover","cover_url","coverUrl","image","image_url","imageUrl","thumbnail","thumb","icon","poster"];
+  const urlKeys=["url","link","href","source_url","sourceUrl","detail","detail_url","detailUrl","permalink","canonical_url","canonicalUrl","game_url","gameUrl"];
+  const imageKeys=["cover","cover_url","coverUrl","image","image_url","imageUrl","thumbnail","thumbnail_url","thumbnailUrl","thumb","icon","poster"];
   const descKeys=["description","summary","excerpt","intro","desc"];
   const get=(o,keys)=>{for(const k of keys)if(typeof o?.[k]==="string"&&o[k].trim())return o[k].trim();return "";};
   const walk=(v,d=0)=>{
