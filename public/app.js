@@ -60,7 +60,7 @@
       ? `<a class="action-btn" href="${escapeHtml(sourceLinks[0].url)}" target="_blank" rel="noopener noreferrer">商店详情</a>`
       : `<a class="action-btn" href="/game.html?slug=${encodeURIComponent(game.slug)}">游戏详情</a>`;
     return `<article class="game-card">
-      <div class="cover-wrap">${cover}${fallback.replace('role="img"', game.cover ? 'hidden role="img"' : 'role="img')}<span class="type-label">${typeLabel(game.game_type)}</span></div>
+      <div class="cover-wrap">${cover}${fallback.replace('role="img"', game.cover ? 'hidden role="img"' : 'role="img"')}<span class="type-label">${typeLabel(game.game_type)}</span></div>
       <div class="game-info">
         <div class="title-row"><h3>${escapeHtml(game.title)}</h3></div>
         ${game.title_en ? `<div class="game-en">${escapeHtml(game.title_en)}</div>` : ""}
