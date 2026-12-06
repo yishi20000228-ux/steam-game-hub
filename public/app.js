@@ -69,7 +69,7 @@
       resultsTitle.textContent = query ? `“${query}”的搜索结果` : activeTag ? `标签：${activeTag}` : "精选游戏";
       resultDescription.textContent = data.items.some((item) => item.external) ? "本地目录未命中，以下为 Steam 商店实时搜索结果。" : "来源入口可直接打开原资源站；仅在确有授权文件时显示下载按钮。";
       apiStatus.textContent = "搜索数据库已连接";
-      grid.innerHTML = data.items.length ? data.items.map(cardHtml).join("") : '<div class="state-card">暂时没有匹配结果。请更换关键词，或在数据管理页导入已授权的资源目录。</div>';
+      grid.innerHTML = data.items.length ? data.items.map(cardHtml).join("") : '<div class="state-card">暂时没有匹配结果。可以试试英文名，或点击上方资源站入口继续查找。</div>';
       const pages = Math.max(1, Math.ceil(total / Number(data.limit || 24)));
       pagination.hidden = pages <= 1;
       $("page-label").textContent = `第 ${page} / ${pages} 页`;
