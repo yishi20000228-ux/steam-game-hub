@@ -1,0 +1,11 @@
+{
+  "name": "steam-game-hub-edgeone",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:edgeone": "node scripts/build-edgeone.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.3"
+  }
+}
