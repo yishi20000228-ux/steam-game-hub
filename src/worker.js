@@ -376,9 +376,93 @@ function rewriteProxySrcset(value, baseUrl, slug, hosts) {
     return parts.join(" ");
   }).join(", ");
 }
-async function proxyWebSocket(request, target, hosts) {
+function proxyCookiePrefix(domain) {
+  let hash = 2166136261;
+  for (const char of String(domain).toLowerCase()) {
+    hash ^= char.charCodeAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  return "__sgh_" + (hash >>> 0).toString(16) + "__";
+}
+function cookieDomainScopes(host) {
+  const parts = String(host).toLowerCase().split(".").filter(Boolean);
+  const scopes = [];
+  for (let i = 0; i < parts.length - 1; i++) scopes.push(parts.slice(i).join("."));
+  return scopes;
+}
+function cookiesForUpstream(request, targetHost) {
+  const raw = request.headers.get("cookie") || "";
+  if (!raw) return "";
+  const scopes = cookieDomainScopes(targetHost);
+  const output = [];
+  for (const part of raw.split(/;\s*/)) {
+    const index = part.indexOf("=");
+    if (index <= 0) continue;
+    const name = part.slice(0, index);
+    const scope = scopes.find((domain) => name.startsWith(proxyCookiePrefix(domain)));
+    if (!scope) continue;
+    output.push(name.slice(proxyCookiePrefix(scope).length) + part.slice(index));
+  }
+  return output.join("; ");
+}
+function rewriteProxySetCookie(cookie, responseHost, slug, hosts) {
+  const parts = String(cookie).split(";");
+  const first = parts.shift() || "";
+  const equals = first.indexOf("=");
+  if (equals <= 0) return null;
+  const originalName = first.slice(0, equals).trim();
+  const value = first.slice(equals + 1).trim();
+  let domain = responseHost.toLowerCase();
+  const attributes = [];
+  for (const raw of parts) {
+    const attribute = raw.trim();
+    if (!attribute) continue;
+    const split = attribute.indexOf("=");
+    const key = (split < 0 ? attribute : attribute.slice(0, split)).trim().toLowerCase();
+    const attributeValue = split < 0 ? "" : attribute.slice(split + 1).trim();
+    if (key === "domain") {
+      const candidate = attributeValue.replace(/^\./, "").toLowerCase();
+      if (!candidate || !(responseHost === candidate || responseHost.endsWith("." + candidate))) return null;
+      domain = candidate;
+      continue;
+    }
+    if (key === "path") continue;
+    attributes.push(attribute);
+  }
+  try {
+    if (!hostAllowed(new URL("https://" + domain), hosts)) return null;
+  } catch { return null; }
+  attributes.push("Path=/api/source-proxy/" + encodeURIComponent(slug));
+  if (!attributes.some((attribute) => /^secure$/i.test(attribute))) attributes.push("Secure");
+  return proxyCookiePrefix(domain) + originalName + "=" + value + "; " + attributes.join("; ");
+}
+function appendProxyCookies(outputHeaders, upstreamHeaders, targetHost, slug, hosts) {
+  let cookies = [];
+  if (typeof upstreamHeaders.getSetCookie === "function") cookies = upstreamHeaders.getSetCookie();
+  else {
+    const value = upstreamHeaders.get("set-cookie");
+    if (value) cookies = [value];
+  }
+  for (const cookie of cookies) {
+    const rewritten = rewriteProxySetCookie(cookie, targetHost, slug, hosts);
+    if (rewritten) outputHeaders.append("Set-Cookie", rewritten);
+  }
+}
+function originalPageFromReferer(request, requestUrl, slug, hosts, fallbackUrl) {
+  try {
+    const referer = new URL(request.headers.get("referer") || "");
+    if (referer.origin === requestUrl.origin && referer.pathname === "/api/source-proxy/" + slug) {
+      const raw = referer.searchParams.get("url");
+      const page = proxyTargetUrl(raw, true);
+      if (page && hostAllowed(page, hosts)) return page;
+    }
+  } catch {}
+  return fallbackUrl ? proxyTargetUrl(fallbackUrl, true) : null;
+}
+
+async function proxyWebSocket(request, target, hosts, headers) {
+  headers.set("Upgrade", "websocket");
   const protocols = request.headers.get("sec-websocket-protocol");
-  const headers = new Headers({ Upgrade: "websocket" });
   if (protocols) headers.set("Sec-WebSocket-Protocol", protocols);
   let upstream;
   try {
@@ -439,28 +523,37 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
   if (!raw || raw.length > 4096) return text("目标地址无效", 400);
   const target = proxyTargetUrl(raw, true);
   let hosts = [];
+  let sourceHomepage = "";
   if (steam) hosts = ["store.steampowered.com", "steamstatic.com"];
   else {
     if (!/^[a-z0-9-]{1,60}$/.test(slug || "")) return text("资源站标识无效", 400);
-    const source = await env.DB.prepare("SELECT slug,enabled,feed_hosts_json,image_hosts_json,download_hosts_json,proxy_hosts_json FROM sources WHERE slug=?").bind(slug).first();
+    const source = await env.DB.prepare("SELECT slug,enabled,homepage,feed_hosts_json,image_hosts_json,download_hosts_json,proxy_hosts_json FROM sources WHERE slug=?").bind(slug).first();
     if (!source || !source.enabled) return text("资源站不存在或已停用", 404);
+    sourceHomepage = source.homepage;
     hosts = [...new Set([...parseJsonArray(source.feed_hosts_json), ...parseJsonArray(source.image_hosts_json), ...parseJsonArray(source.download_hosts_json), ...parseJsonArray(source.proxy_hosts_json)])];
   }
   if (!target || !hostAllowed(target, hosts)) return text("目标域名不在该来源的代理白名单中", 403);
 
+  const originalPage = originalPageFromReferer(request, requestUrl, slug || "steam", hosts, sourceHomepage || target.href);
+  const upstreamHeaders = new Headers({
+    Accept: request.headers.get("Accept") || "text/html,application/xhtml+xml,application/json,*/*;q=0.8",
+    "User-Agent": "Mozilla/5.0 (compatible; SteamGameHub/1.0; +game discovery)"
+  });
+  if (originalPage) {
+    upstreamHeaders.set("Origin", originalPage.origin);
+    upstreamHeaders.set("Referer", originalPage.href);
+  }
+  const proxyCookie = cookiesForUpstream(request, target.hostname);
+  if (proxyCookie) upstreamHeaders.set("Cookie", proxyCookie);
   const isWebSocket = request.headers.get("upgrade")?.toLowerCase() === "websocket";
   if (isWebSocket) {
     if (request.method !== "GET") return text("WebSocket 连接必须使用 GET", 405);
-    return proxyWebSocket(request, target, hosts);
+    return proxyWebSocket(request, target, hosts, upstreamHeaders);
   }
   if (!["GET", "HEAD", "POST"].includes(request.method)) {
     return text("代理仅支持 GET、HEAD 和 POST", 405, { Allow: "GET, HEAD, POST" });
   }
 
-  const upstreamHeaders = new Headers({
-    Accept: request.headers.get("Accept") || "text/html,application/xhtml+xml,application/json,*/*;q=0.8",
-    "User-Agent": "Mozilla/5.0 (compatible; SteamGameHub/1.0; +game discovery)"
-  });
   for (const key of ["content-type", "accept-language", "range", "if-range"]) {
     const value = request.headers.get(key);
     if (value && value.length <= 2048) upstreamHeaders.set(key, value);
@@ -511,7 +604,9 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
     const rewrittenCss = cssText
       .replace(/url\((['"]?)(.*?)\1\)/gi, (match, quote, value) => 'url("' + rewriteProxyUrl(value, finalUrl.href, proxySlug, hosts) + '")')
       .replace(/@import\s+(['"])(.*?)\1/gi, (match, quote, value) => '@import "' + rewriteProxyUrl(value, finalUrl.href, proxySlug, hosts) + '"');
-    return new Response(rewrittenCss, { status, headers: { "content-type": contentType, "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+    const cssHeaders = new Headers({ "content-type": contentType, "cache-control": "no-store", "x-content-type-options": "nosniff" });
+    appendProxyCookies(cssHeaders, upstream.headers, finalUrl.hostname, slug, hosts);
+    return new Response(rewrittenCss, { status, headers: cssHeaders });
   }
   if (/^(?:text\/html|application\/xhtml\+xml)/i.test(contentType) && status >= 200 && status < 300) {
     const proxyScript = "<script>(function(){const hosts=" + JSON.stringify(hosts) + ";const base=" + JSON.stringify(finalUrl.href) + ";const slug=" + JSON.stringify(steam ? "steam" : slug) + ";const allowed=u=>{try{const x=new URL(u,base);return hosts.some(h=>x.hostname===h||x.hostname.endsWith('.'+h))}catch{return false}};const route=u=>'/api/'+(slug==='steam'?'steam/page?url=':'source-proxy/'+encodeURIComponent(slug)+'?url=')+encodeURIComponent(new URL(u,base).href);const f=window.fetch;window.fetch=function(input,init){try{const u=typeof input==='string'?input:input.url;if(allowed(u)){const mapped=route(u);return f.call(this,typeof input==='string'?mapped:new Request(mapped,input),init)}}catch(e){}return f.call(this,input,init)};const xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(method,url){try{if(allowed(url))url=route(url)}catch(e){}return xo.apply(this,[method,url,...Array.prototype.slice.call(arguments,2)])};const NativeWS=window.WebSocket;window.WebSocket=function(url,protocols){try{const u=new URL(url,base);if((u.protocol==='ws:'||u.protocol==='wss:')&&allowed(u.href)){const target=u.href.replace(/^ws:/,'http:').replace(/^wss:/,'https:');const p=new URL(route(target),location.href);p.protocol=location.protocol==='https:'?'wss:':'ws:';url=p.href}}catch(e){}return protocols===undefined?new NativeWS(url):new NativeWS(url,protocols)};window.WebSocket.prototype=NativeWS.prototype;for(const k of ['CONNECTING','OPEN','CLOSING','CLOSED'])window.WebSocket[k]=NativeWS[k]})();</script>";
@@ -530,6 +625,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
       }
     }).on("head", { element(element) { element.prepend(proxyScript, { html: true }); } });
     const headers = new Headers({ "content-type": contentType, "cache-control": "no-store", "x-content-type-options": "nosniff" });
+    appendProxyCookies(headers, upstream.headers, finalUrl.hostname, slug, hosts);
     return rewriter.transform(new Response(upstream.body, { status, headers }));
   }
   const headers = new Headers();
@@ -538,6 +634,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
   }
   headers.set("cache-control", "private, no-store");
   headers.set("x-content-type-options", "nosniff");
+  appendProxyCookies(headers, upstream.headers, finalUrl.hostname, slug, hosts);
   return new Response(upstream.body, { status, headers });
 }
 async function steamImageProxy(request, ctx) {
