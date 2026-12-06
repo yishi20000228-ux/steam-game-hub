@@ -5,6 +5,19 @@
   const typeNames = { pc: "PC 游戏", mobile: "手机游戏", online: "在线游玩", retro: "怀旧游戏" };
   const hostOf = (value) => { try { return new URL(value).hostname.replace(/^www\./i, ""); } catch { return "资源站"; } };
   const mark = (name) => esc(String(name || "G").trim().slice(0, 2).toUpperCase());
+  const generatedCover = (item) => {
+    const seedText = String(item.slug || item.title || "game");
+    let seed = 0;
+    for (let i = 0; i < seedText.length; i++) seed = (seed * 31 + seedText.charCodeAt(i)) >>> 0;
+    const palette = seed % 6;
+    const category = String(item.category || "游戏");
+    const glyph = /赛车|竞速|驾驶|汽车/.test(category) ? "🏁" : /射击|动作|格斗/.test(category) ? "⚔️" : /益智|解谜|棋牌/.test(category) ? "🧩" : /体育|运动/.test(category) ? "🏆" : /怀旧|街机|模拟器/.test(category) || item.game_type === "retro" ? "🕹️" : "🎮";
+    return `<div class="detail-poster-fallback generated-cover generated-cover-p${palette}" role="img" aria-label="${esc(item.title)} 自动生成封面">
+      <span class="generated-cover-brand">SGH <i>／</i> GAME LIBRARY</span><span class="generated-cover-orbit" aria-hidden="true"></span>
+      <span class="generated-cover-emblem" aria-hidden="true">${glyph}</span><strong class="generated-cover-title">${esc(item.title)}</strong>
+      <span class="generated-cover-meta">${esc(typeNames[item.game_type] || "游戏")} <i>·</i> ${esc(category)}</span><span class="generated-cover-foot">AUTO COVER · STEAM GAME HUB</span>
+    </div>`;
+  };
   const frameButton = (source, mode, label) => `<button class="route-action primary" type="button" data-frame-url="${esc(source.source_url)}" data-frame-title="${esc(source.name)} · ${esc(mode === "play" ? "在线游玩" : "资源详情")}" data-frame-mode="${mode}">${label}</button>`;
   const routeCard = (source, mode) => {
     const isPlay = mode === "play";
@@ -42,9 +55,10 @@
       const authorized = Array.isArray(game.downloads) ? game.downloads : [];
       const isOnline = ["online", "retro"].includes(game.game_type) || playSources.length > 0;
       const routesCount = sources.length + authorized.length;
+      const fallbackCover = generatedCover(game);
       const cover = game.cover
-        ? `<img class="detail-poster-image" src="${esc(game.cover)}" alt="${esc(game.title)}" fetchpriority="high" decoding="async">`
-        : `<div class="detail-poster-fallback"><span>${esc(game.title)}</span></div>`;
+        ? `<img class="detail-poster-image" src="${esc(game.cover)}" alt="${esc(game.title)}" fetchpriority="high" decoding="async" onerror="this.remove();this.parentElement.querySelector('.detail-poster-fallback').hidden=false">${fallbackCover.replace('class="detail-poster-fallback','class="detail-poster-fallback').replace('role="img"','hidden="hidden" role="img')}`
+        : fallbackCover;
       const tags = (game.tags || []).map(tag => `<a class="detail-tag" href="/?tag=${encodeURIComponent(tag)}">${esc(tag)}</a>`).join("");
       const platforms = Array.isArray(game.platforms) ? game.platforms : [];
       const platformLabels = platforms.map(p => ({pc:"PC",mobile:"手机",browser:"浏览器",retro:"怀旧平台",console:"主机"}[p] || p));
