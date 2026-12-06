@@ -28,6 +28,13 @@ function safeHttpsUrl(value, allowHttp = false) {
     return u;
   } catch { return null; }
 }
+const INLINE_FRAME_SOURCE_SLUGS = new Set(["80joy","cartoongames","fruit-ninja-web","slither","slowroads","play-cs","board-games","douyin-mini","yikm"]);
+function canInlineFrameSource(slug) { return INLINE_FRAME_SOURCE_SLUGS.has(String(slug || "").toLowerCase()); }
+function normalizePlayUrl(value) {
+  const raw = cleanString(value, 2048);
+  if (/^\/arcade\/[a-z0-9-]+\/index\.html$/i.test(raw)) return raw;
+  return safeHttpsUrl(raw, true)?.href || null;
+}
 function hostAllowed(url, hosts) {
   const host = url.hostname.toLowerCase();
   return hosts.some((item) => {
@@ -966,7 +973,7 @@ async function importGames(env, items) {
       embed_allowed=MAX(games.embed_allowed,excluded.embed_allowed),status='published',updated_at=CURRENT_TIMESTAMP`)
       .bind(slug, title, titleEn, cleanString(item.description, 5000), cleanString(item.instructions, 2000), coverUrl?.href || null, coverSourceSlug,
         (item.game_type === "mobile" ? "手机游戏" : (cleanString(item.category, 60) || "未分类")), type,
-        item.play_url ? (safeHttpsUrl(item.play_url, true)?.href || null) : null, item.embed_allowed ? 1 : 0).run();
+        normalizePlayUrl(item.play_url), item.embed_allowed ? 1 : 0).run();
     const game = await env.DB.prepare("SELECT id FROM games WHERE slug=?").bind(slug).first();
     if (!game) continue;
     const tags = parseTags(item.game_type === "mobile" ? [...(Array.isArray(item.tags) ? item.tags : parseTags(item.tags)), "手机游戏", "mobile"] : item.tags);
@@ -1027,12 +1034,12 @@ const STARTER_GAMES = [
   { title:"艾尔登法环", title_en:"Elden Ring", description:"开放世界动作角色扮演游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/1245620/header.jpg", cover_source_slug:"byrut", category:"动作", game_type:"pc", tags:["动作","RPG","开放世界","魂类"], sources:[{slug:"steam",source_url:"https://store.steampowered.com/app/1245620/"}] },
   { title:"星露谷物语", title_en:"Stardew Valley", description:"像素风农场经营与生活模拟游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/413150/header.jpg", cover_source_slug:"byrut", category:"模拟经营", game_type:"pc", tags:["模拟","经营","农场","像素"], sources:[{slug:"steam",source_url:"https://store.steampowered.com/app/413150/"}] },
   { title:"空洞骑士", title_en:"Hollow Knight", description:"手绘风格动作冒险与类银河恶魔城游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/367520/header.jpg", cover_source_slug:"byrut", category:"冒险", game_type:"pc", tags:["冒险","独立","动作","类银河恶魔城"], sources:[{slug:"steam",source_url:"https://store.steampowered.com/app/367520/"}] },
-  { title:"水果忍者", title_en:"Fruit Ninja", description:"切水果休闲网页游戏。", instructions:"鼠标左键或触屏拖动切开水果，尽量连续切中多个水果；避免切到炸弹。具体规则以当前游戏内提示为准。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/40300/header.jpg", cover_source_slug:"byrut", category:"休闲", game_type:"online", play_url:"https://fn.heheda.top/", tags:["休闲","动作","在线小游戏"], sources:[{slug:"fruit-ninja-web",source_url:"https://fn.heheda.top/"}] },
-  { title:"贪吃蛇", title_en:"Slither.io", description:"多人在线贪吃蛇游戏。", instructions:"移动鼠标控制蛇的方向；按住鼠标左键或空格键加速。加速会消耗体积，注意避开其他蛇。按键以当前版本提示为准。", category:"休闲", game_type:"online", play_url:"https://slither.com/io", tags:["休闲","多人","在线小游戏"], sources:[{slug:"slither",source_url:"https://slither.com/io"}] },
-  { title:"慢速公路", title_en:"Slow Roads", description:"轻松驾驶与探索的浏览器游戏。", instructions:"键盘方向键或 WASD 控制车辆；具体加速、制动和转向键以游戏内 Controls 设置为准。", category:"驾驶", game_type:"online", play_url:"https://slowroads.io/", tags:["驾驶","模拟","休闲","在线小游戏"], sources:[{slug:"slowroads",source_url:"https://slowroads.io/"}] },
-  { title:"反恐精英 1.6", title_en:"Counter-Strike 1.6", description:"经典第一人称多人射击游戏的浏览器入口。", instructions:"W/A/S/D 移动；鼠标瞄准和射击；R 换弹；Space 跳跃；1/2 切换武器；E 使用/交互。服务器或游戏模式可能更改按键。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/10/header.jpg", cover_source_slug:"byrut", category:"射击", game_type:"online", play_url:"https://play-cs.com/", tags:["射击","FPS","多人","在线游戏"], sources:[{slug:"play-cs",source_url:"https://play-cs.com/"}] },
-  { title:"魂斗罗", title_en:"Contra", description:"经典 FC 横版动作射击游戏。", instructions:"方向键移动；模拟器的 A/B 按钮分别执行游戏设定的攻击和跳跃操作；Enter 通常用于开始/暂停。实际键位以模拟器屏幕上的按键提示为准。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/1018020/header.jpg", cover_source_slug:"byrut", category:"怀旧", game_type:"retro", play_url:"https://www.yikm.net/", tags:["怀旧","街机","动作","射击"], sources:[{slug:"yikm",source_url:"https://www.yikm.net/"},{slug:"emu666",source_url:"https://www.emu666.com/game/contra"}] },
-  { title:"超级马里奥", title_en:"Super Mario", description:"经典 FC 平台跳跃游戏。", instructions:"方向键左右移动；模拟器的 A/B 按钮执行游戏设定的跳跃或加速动作；Enter 通常用于开始/暂停。实际键位以模拟器屏幕上的按键提示为准。", category:"怀旧", game_type:"retro", play_url:"https://www.yikm.net/", tags:["怀旧","FC","平台跳跃"], sources:[{slug:"yikm",source_url:"https://www.yikm.net/"},{slug:"emu666",source_url:"https://www.emu666.com/game/super-mario-bros-3"}] },
+  { title:"水果忍者", title_en:"Fruit Ninja", description:"切水果休闲网页游戏。", instructions:"鼠标左键或触屏拖动切开水果，尽量连续切中多个水果；避免切到炸弹。具体规则以当前游戏内提示为准。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/40300/header.jpg", cover_source_slug:"byrut", category:"休闲", game_type:"online", play_url:"https://fn.heheda.top/", embed_allowed:true, tags:["休闲","动作","在线小游戏"], sources:[{slug:"fruit-ninja-web",source_url:"https://fn.heheda.top/"}] },
+  { title:"贪吃蛇", title_en:"Slither.io", description:"多人在线贪吃蛇游戏。", instructions:"移动鼠标控制蛇的方向；按住鼠标左键或空格键加速。加速会消耗体积，注意避开其他蛇。按键以当前版本提示为准。", category:"休闲", game_type:"online", play_url:"https://slither.com/io", embed_allowed:true, tags:["休闲","多人","在线小游戏"], sources:[{slug:"slither",source_url:"https://slither.com/io"}] },
+  { title:"慢速公路", title_en:"Slow Roads", description:"轻松驾驶与探索的浏览器游戏。", instructions:"键盘方向键或 WASD 控制车辆；具体加速、制动和转向键以游戏内 Controls 设置为准。", category:"驾驶", game_type:"online", play_url:"https://slowroads.io/", embed_allowed:true, tags:["驾驶","模拟","休闲","在线小游戏"], sources:[{slug:"slowroads",source_url:"https://slowroads.io/"}] },
+  { title:"反恐精英 1.6", title_en:"Counter-Strike 1.6", description:"经典第一人称多人射击游戏的浏览器入口。", instructions:"W/A/S/D 移动；鼠标瞄准和射击；R 换弹；Space 跳跃；1/2 切换武器；E 使用/交互。服务器或游戏模式可能更改按键。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/10/header.jpg", cover_source_slug:"byrut", category:"射击", game_type:"online", play_url:"https://play-cs.com/", embed_allowed:true, tags:["射击","FPS","多人","在线游戏"], sources:[{slug:"play-cs",source_url:"https://play-cs.com/"}] },
+  { title:"魂斗罗", title_en:"Contra", description:"经典 FC 横版动作射击游戏。", instructions:"方向键移动；模拟器的 A/B 按钮分别执行游戏设定的攻击和跳跃操作；Enter 通常用于开始/暂停。实际键位以模拟器屏幕上的按键提示为准。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/1018020/header.jpg", cover_source_slug:"byrut", category:"怀旧", game_type:"retro", play_url:"https://www.yikm.net/", embed_allowed:true, tags:["怀旧","街机","动作","射击"], sources:[{slug:"yikm",source_url:"https://www.yikm.net/"},{slug:"emu666",source_url:"https://www.emu666.com/game/contra"}] },
+  { title:"超级马里奥", title_en:"Super Mario", description:"经典 FC 平台跳跃游戏。", instructions:"方向键左右移动；模拟器的 A/B 按钮执行游戏设定的跳跃或加速动作；Enter 通常用于开始/暂停。实际键位以模拟器屏幕上的按键提示为准。", category:"怀旧", game_type:"retro", play_url:"https://www.yikm.net/", embed_allowed:true, tags:["怀旧","FC","平台跳跃"], sources:[{slug:"yikm",source_url:"https://www.yikm.net/"},{slug:"emu666",source_url:"https://www.emu666.com/game/super-mario-bros-3"}] },
   { title:"传送门 2", title_en:"Portal 2", description:"以传送门解谜机制为核心的第一人称解谜游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/620/header.jpg", cover_source_slug:"byrut", category:"解谜", game_type:"pc", tags:["解谜","单人","合作","科幻"], sources:[{slug:"steam",source_url:"https://store.steampowered.com/app/620/"}] },
   { title:"求生之路 2", title_en:"Left 4 Dead 2", description:"合作对抗感染者的经典第一人称射击游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/550/header.jpg", cover_source_slug:"byrut", category:"射击", game_type:"pc", tags:["射击","合作","僵尸","多人"], sources:[{slug:"steam",source_url:"https://store.steampowered.com/app/550/"}] },
   { title:"泰拉瑞亚", title_en:"Terraria", description:"融合探索、建造、战斗与冒险的 2D 沙盒游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/105600/header.jpg", cover_source_slug:"byrut", category:"沙盒", game_type:"pc", tags:["沙盒","生存","建造","像素"], sources:[{slug:"steam",source_url:"https://store.steampowered.com/app/105600/"}] },
@@ -1048,10 +1055,27 @@ const STARTER_GAMES = [
   { title:"茶杯头", title_en:"Cuphead", description:"复古手绘动画风格的高难度横版动作射击游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/268910/header.jpg", cover_source_slug:"byrut", category:"动作", game_type:"pc", tags:["动作","射击","合作","复古"], sources:[{slug:"steam",source_url:"https://store.steampowered.com/app/268910/"}] },
   { title:"雨中冒险 2", title_en:"Risk of Rain 2", description:"支持合作游玩的第三人称 roguelike 动作射击游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/632360/header.jpg", cover_source_slug:"byrut", category:"动作", game_type:"pc", tags:["动作","射击","Roguelike","合作"], sources:[{slug:"steam",source_url:"https://store.steampowered.com/app/632360/"}] },
   { title:"城市：天际线", title_en:"Cities: Skylines", description:"以城市规划、道路交通和公共服务为核心的城市建造模拟游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/255710/header.jpg", cover_source_slug:"byrut", category:"模拟经营", game_type:"pc", tags:["模拟","经营","建造","城市"], sources:[{slug:"steam",source_url:"https://store.steampowered.com/app/255710/"}] }
+  { title:"2048", title_en:"2048", description:"在棋盘上滑动数字方块，合并相同数字，目标是合成 2048。", instructions:"使用方向键或 WASD 移动方块；触屏设备可上下左右滑动。", category:"益智", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/2048/index.html", embed_allowed:true, tags:["益智","数字","单人","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] },
+  { title:"贪吃蛇（本站版）", title_en:"Snake", description:"控制小蛇吃食物并不断变长，避免撞到墙壁或自己的身体。", instructions:"使用方向键或 WASD 控制方向；尽量不要撞到墙壁或蛇身。", category:"休闲", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/snake/index.html", embed_allowed:true, tags:["休闲","街机","单人","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] },
+  { title:"俄罗斯方块", title_en:"Tetris", description:"旋转并排列下落方块，填满整行即可消除并获得分数。", instructions:"方向键左右移动；上方向键旋转；下方向键加速下落；空格键快速落下。", category:"益智", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/tetris/index.html", embed_allowed:true, tags:["益智","街机","单人","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] },
+  { title:"扫雷", title_en:"Minesweeper", description:"根据数字提示找出地雷位置，在不触雷的情况下打开所有安全格。", instructions:"鼠标左键翻开格子，右键标记地雷；触屏按游戏内说明操作。", category:"益智", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/minesweeper/index.html", embed_allowed:true, tags:["益智","经典","单人","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] },
+  { title:"吃豆人（本站版）", title_en:"Pac-Man", description:"在迷宫中收集豆子，同时躲避追逐你的幽灵。", instructions:"使用方向键移动；收集迷宫内的豆子并避开幽灵。", category:"街机", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/pacman/index.html", embed_allowed:true, tags:["街机","迷宫","怀旧风","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] },
+  { title:"打砖块", title_en:"Breakout", description:"控制挡板反弹小球，击碎屏幕上方的砖块。", instructions:"移动鼠标或使用左右方向键控制挡板；保持小球不掉出底部。", category:"街机", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/breakout/index.html", embed_allowed:true, tags:["街机","动作","单人","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] },
+  { title:"飞翔小鸟", title_en:"Flappy", description:"控制小鸟穿过管道之间的空隙，尽可能飞得更远。", instructions:"点击鼠标、触屏或按空格键让小鸟向上；松开后小鸟会下落。", category:"休闲", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/flappy/index.html", embed_allowed:true, tags:["休闲","反应力","单人","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] },
+  { title:"穿越马路（本站版）", title_en:"Crossy Road", description:"控制角色穿越道路和障碍，尽可能走得更远。", instructions:"使用方向键或 WASD 移动；观察车辆与障碍物的移动再前进。", category:"街机", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/crossyroad/index.html", embed_allowed:true, tags:["街机","动作","反应力","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] },
+  { title:"涂鸦跳跃", title_en:"Doodle Jump", description:"踩着平台不断向上跳跃，躲开障碍并挑战更高分数。", instructions:"使用左右方向键移动角色；落在平台上自动弹跳。", category:"动作", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/doodlejump/index.html", embed_allowed:true, tags:["动作","平台跳跃","单人","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] },
+  { title:"四子棋", title_en:"Connect Four", description:"轮流投放棋子，率先连成横、竖或斜向四子的一方获胜。", instructions:"点击棋盘列投放棋子；率先连成四子即可获胜。", category:"桌游", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/connect4/index.html", embed_allowed:true, tags:["桌游","双人","策略","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] },
+  { title:"记忆翻牌", title_en:"Memory Match", description:"翻开卡片寻找相同图案，配对全部卡片完成挑战。", instructions:"点击两张卡片进行配对；记住图案位置，找到全部相同卡片。", category:"益智", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/memory/index.html", embed_allowed:true, tags:["益智","记忆","单人","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] },
+  { title:"乒乓球", title_en:"Pong", description:"控制球拍把球回击到对手一侧，争取先达到目标分数。", instructions:"使用键盘上下方向键或游戏内提示控制球拍。", category:"街机", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/pong/index.html", embed_allowed:true, tags:["街机","体育","双人","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] },
+  { title:"井字棋", title_en:"Tic-Tac-Toe", description:"在九宫格中轮流落子，率先连成一条直线即可获胜。", instructions:"点击空格落子；横向、纵向或斜向连成三子获胜。", category:"桌游", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/tictactoe/index.html", embed_allowed:true, tags:["桌游","益智","双人","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] },
+  { title:"猜单词", title_en:"Wordle", description:"在有限次数内猜出目标单词，根据颜色提示调整答案。", instructions:"输入一个符合长度要求的英文单词并提交；根据颜色提示继续猜测。", category:"文字", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/wordle/index.html", embed_allowed:true, tags:["文字","单词","益智","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] },
+  { title:"几何跳跃（本站版）", title_en:"Geometry Dash", description:"控制几何方块越过障碍，在节奏中完成关卡挑战。", instructions:"点击、触屏或按空格键跳跃；注意观察前方障碍。", category:"动作", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/geometrydash/index.html", embed_allowed:true, tags:["动作","节奏","平台跳跃","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] },
+  { title:"反应力训练", title_en:"Aim Trainer", description:"练习快速发现目标并准确点击，提升反应和瞄准速度。", instructions:"用鼠标点击出现的目标；尽可能快速且准确地完成挑战。", category:"技巧", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/aimtrainer/index.html", embed_allowed:true, tags:["技巧","反应力","训练","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] },
+  { title:"西蒙记忆", title_en:"Simon", description:"记住灯光和声音的出现顺序，并按相同顺序重复操作。", instructions:"观察并记住亮起的颜色顺序，再按相同顺序点击颜色按钮。", category:"益智", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/simon/index.html", embed_allowed:true, tags:["益智","记忆","节奏","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] }
 ];
 
 // Bump this only when source-config.json or STARTER_GAMES seed data must be re-applied.
-const CATALOG_SEED_VERSION = "2026-12-06-inline-play-instructions-v2";
+const CATALOG_SEED_VERSION = "2026-12-06-arcadia-inline-games-v1";
 let catalogInitialization = null;
 async function ensureCatalogSeed(request, env) {
   if (catalogInitialization) return catalogInitialization;
@@ -1799,7 +1823,7 @@ async function collectSitemapBatch(env, source) {
         category: source.kind || "未分类",
         game_type: source.kind === "mobile" ? "mobile" : (source.kind === "online" || source.kind === "retro" ? source.kind : "pc"),
         source_slug: source.slug, source_url: pageUrl, tags: metadata.tags || [], downloads: [],
-        play_url: (source.kind === "online" || source.kind === "retro") ? pageUrl : null, embed_allowed: false
+        play_url: (source.kind === "online" || source.kind === "retro") ? pageUrl : null, embed_allowed: (source.kind === "online" || source.kind === "retro") && canInlineFrameSource(source.slug)
       });
     } catch (error) { console.warn("Sitemap detail failed:", source.slug, error.message); }
   }
@@ -2091,7 +2115,7 @@ async function collectFeeds(env, onlySourceSlug = null) {
             const pageItems = jsonItems.length ? jsonItems : await parseHtmlCatalog(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), source, pageUrl);
             items.push(...pageItems.map((item) => ({ ...item, catalog_url: catalogUrl, game_type: inferGamePlatforms(item, source.slug, catalogUrl).includes("mobile") ? "mobile" : item.game_type, cover_source_slug: source.slug,
               play_url: (source.kind === "online" || source.kind === "retro") ? (item.source_url || null) : null,
-              embed_allowed: false, downloads: [] })));
+              embed_allowed: (source.kind === "online" || source.kind === "retro") && canInlineFrameSource(source.slug), downloads: [] })));
             const nextPage = await findNextCatalogPage(body, source, pageUrl);
             pageUrl = nextPage || catalogUrl;
             if (items.length >= catalogBatchLimit) break;
@@ -2121,7 +2145,11 @@ async function collectFeeds(env, onlySourceSlug = null) {
               const apiBody = await apiResponse.text();
               if (apiBody.length > 5_000_000) break;
               const apiItems = parseJsonCatalog(apiBody, source, pageUrl.href);
-              if (apiItems.length) items.push(...apiItems.map((item) => ({ ...item, catalog_url: apiUrl, cover_source_slug: source.slug })));
+              if (apiItems.length) items.push(...apiItems.map((item) => ({
+                ...item, catalog_url: apiUrl, cover_source_slug: source.slug,
+                play_url: (source.kind === "online" || source.kind === "retro") ? (item.play_url || item.source_url || null) : (item.play_url || null),
+                embed_allowed: (source.kind === "online" || source.kind === "retro") && canInlineFrameSource(source.slug)
+              })));
               if (!isWordPressCollection || apiItems.length < 90) { delete apiCursors[apiUrl]; break; }
               const totalPages = Number(apiResponse.headers.get("x-wp-totalpages") || 0);
               if (totalPages && pageNumber >= totalPages) { delete apiCursors[apiUrl]; break; }

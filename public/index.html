@@ -64,10 +64,10 @@
 
   <dialog id="play-dialog" class="play-dialog">
     <div class="dialog-head"><strong id="play-title">在线游玩</strong><button id="close-play" type="button" aria-label="关闭">×</button></div>
-    <iframe id="play-frame" title="在线游戏" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen; gamepad; autoplay; pointer-lock; clipboard-read; clipboard-write" sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms allow-popups allow-downloads allow-modals allow-fullscreen"></iframe>
-    <p class="dialog-note">游戏会尝试在本站内加载；如果源站禁止 iframe，或显示空白，请使用卡片上的“原站备用”。</p>
+    <iframe id="play-frame" title="在线游戏" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen; gamepad; autoplay; pointer-lock; clipboard-read; clipboard-write" sandbox="allow-scripts allow-pointer-lock allow-fullscreen allow-modals"></iframe>
+    <p class="dialog-note">游戏在本站内嵌加载；源站禁止 iframe 时不会自动跳转到外部网站。</p>
   </dialog>
 
-  <script src="/app.js?v=20261206-16" defer></script>
+  <script src="/app.js?v=20261206-17" defer></script>
 </body>
 </html>

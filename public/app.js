@@ -43,8 +43,11 @@
       ? `<img loading="lazy" decoding="async" fetchpriority="low" src="${escapeHtml(game.cover)}" alt="${escapeHtml(game.title)}" onerror="this.remove();this.parentElement.querySelector('.cover-fallback').hidden=false">`
       : "";
     const sourceLinks = (game.source_links || []).filter((source) => /^https:\/\//i.test(source.url || ""));
+    const isBrowserGame = ["online", "retro"].includes(game.game_type);
     const sources = sourceLinks.length
-      ? sourceLinks.map((source) => `<a class="source-chip" href="${escapeHtml(source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.name)} 游戏/下载页 ↗</a>`).join("")
+      ? sourceLinks.map((source) => isBrowserGame
+        ? `<span class="source-chip">${escapeHtml(source.name)} 游戏来源</span>`
+        : `<a class="source-chip" href="${escapeHtml(source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.name)} 游戏/下载页 ↗</a>`).join("")
       : (game.sources || []).map((name) => `<span class="source-chip">${escapeHtml(name)}</span>`).join("");
     const tags = (game.tags || []).map((tag) => `<button class="game-tag" type="button" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`).join("");
     let action = sourceLinks.length
@@ -132,7 +135,7 @@
       const response = await fetch("/api/sources", { headers: { Accept: "application/json" } });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
-      sourceCatalog = (data.items || []).filter((source) => source.slug !== "steam");
+      sourceCatalog = (data.items || []).filter((source) => !["steam", "sgh-arcade"].includes(source.slug));
       const directory = $("source-directory");
       if (directory) directory.innerHTML = sourceCatalog.filter((source) => /^https:\/\//i.test(source.homepage || "")).map((source) =>
         `<a class="source-chip" href="${escapeHtml(source.homepage)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.name)} ↗</a>`
@@ -152,7 +155,12 @@
     }
     const embedButton = event.target.closest("[data-embed]");
     if (embedButton) {
-      playFrame.src = embedButton.dataset.embed;
+      const playUrl = embedButton.dataset.embed || "";
+      const localArcade = /^\/arcade\/[a-z0-9-]+\/index\.html$/i.test(playUrl);
+      playFrame.setAttribute("sandbox", localArcade
+        ? "allow-scripts allow-pointer-lock allow-fullscreen allow-modals"
+        : "allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-fullscreen allow-modals");
+      playFrame.src = playUrl;
       $("play-title").textContent = embedButton.dataset.title || "在线游玩";
       playDialog.showModal();
     }

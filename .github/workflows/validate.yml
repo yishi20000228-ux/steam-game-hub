@@ -34,6 +34,13 @@ jobs:
           node scripts/build-edgeone.mjs
           test -f dist/index.html
           test -f dist/steam.html
+          test -f dist/arcade/2048/index.html
+          test -f dist/arcade/snake/index.html
+          test -f dist/arcade/tetris/index.html
+          test -f dist/arcade/minesweeper/index.html
+          test -f dist/arcade/pacman/index.html
+          test -f dist/arcade/LICENSE
+          test -f dist/arcade/ATTRIBUTION.md
           test ! -e dist/admin.html
           test ! -e dist/admin.js
           test -f 'cloud-functions/api/[[default]].js'
@@ -44,6 +51,13 @@ jobs:
           test -f dist/index.html
           test -f dist/game.html
           test -f dist/steam.html
+          test -f dist/arcade/2048/index.html
+          test -f dist/arcade/snake/index.html
+          test -f dist/arcade/tetris/index.html
+          test -f dist/arcade/minesweeper/index.html
+          test -f dist/arcade/pacman/index.html
+          test -f dist/arcade/LICENSE
+          test -f dist/arcade/ATTRIBUTION.md
           test ! -e dist/admin.html
           test ! -e dist/admin.js
           test ! -e dist/import-template.json
