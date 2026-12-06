@@ -397,7 +397,11 @@ async function ensureDatabaseSchema(request, env) {
   if (!schemaResponse.ok) throw new Error("数据库结构文件未部署，请重新部署 Worker");
   const schemaSql = await schemaResponse.text();
   if (!schemaSql.trim()) throw new Error("数据库结构文件为空");
-  await env.DB.exec(schemaSql);
+  // D1 的 exec 对完整 schema 脚本处理不稳定；逐条 prepare/run，确保每条 SQL 都完整执行。
+  const statements = schemaSql.split(";").map((statement) => statement.trim()).filter(Boolean);
+  for (const statement of statements) {
+    await env.DB.prepare(statement).run();
+  }
 }
 
 async function adminImport(request, env) {
