@@ -732,7 +732,7 @@ async function discoverSitemapUrls(source) {
       const url = safeHttpsUrl(candidate);
       if (!url || !hostAllowed(url, hosts)) continue;
       const response = await fetchAllowlisted(url.href, hosts, { Accept: "text/plain,application/xml,text/xml,*/*;q=0.8" });
-      if (!response.ok) throw new Error("Feed 请求失败 HTTP " + response.status + ": " + feedUrl.href);
+      if (!response.ok) throw new Error("Sitemap 发现请求失败 HTTP " + response.status + ": " + url.href);
       const body = await response.text();
       if (body.length > 2_000_000) continue;
       if (url.pathname.endsWith("robots.txt")) {
@@ -888,7 +888,7 @@ async function collectFeeds(env) {
         }
       } else {
         const response = await fetchAllowlisted(feedUrl.href, feedHosts, { Accept: "text/html,application/xhtml+xml,application/json,application/rss+xml,application/xml,text/xml;q=0.9" });
-        if (!response.ok) continue;
+        if (!response.ok) throw new Error("Feed 请求失败 HTTP " + response.status + ": " + feedUrl.href);
         const feedLength = Number(response.headers.get("content-length") || 0);
         if (feedLength > 5_000_000) continue;
         const body = await response.text();
