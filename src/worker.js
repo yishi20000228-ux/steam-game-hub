@@ -145,9 +145,34 @@ async function getGame(slug, env) {
     FROM games g WHERE g.slug=? AND g.status='published'
   `).bind(slug).first();
   if (!row) return json({ error: "游戏不存在" }, 404);
-  const sourceRows = await env.DB.prepare(`SELECT s.name, s.slug, s.kind, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1 ORDER BY s.name`).bind(row.id).all();
+  const sourceRows = await env.DB.prepare(`SELECT s.name, s.slug, s.kind, s.homepage, s.feed_hosts_json, s.image_hosts_json, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1 ORDER BY s.name`).bind(row.id).all();
   const downloadRows = await env.DB.prepare(`SELECT d.id, d.file_name, d.mime_type, d.size_bytes, s.name AS source_name FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all();
-  return json({ ...row, cover: row.cover_url ? `/api/image/${row.id}` : null, tags: row.tags ? row.tags.split("|").filter(Boolean) : [], sources: sourceRows.results || [], downloads: downloadRows.results || [] });
+  // On-demand metadata enrichment: read up to two real source detail pages when the catalog record lacks a description or cover.
+  let description = row.description || "";
+  let coverUrl = row.cover_url || null;
+  if (!description || !coverUrl) {
+    for (const source of (sourceRows.results || []).slice(0, 2)) {
+      if (description && coverUrl) break;
+      try {
+        const page = safeHttpsUrl(source.source_url);
+        const feedHosts = parseJsonArray(source.feed_hosts_json);
+        if (!page || !hostAllowed(page, feedHosts)) continue;
+        const upstream = await fetchAllowlisted(page.href, feedHosts, { Accept: "text/html,application/xhtml+xml" });
+        if (!upstream.ok) continue;
+        const length = Number(upstream.headers.get("content-length") || 0);
+        if (length > 2_000_000) continue;
+        const body = await upstream.text();
+        if (body.length > 2_000_000) continue;
+        const metadata = await parseHtmlMetadata(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), page.href);
+        if (!description && metadata.description) description = metadata.description;
+        if (!coverUrl && metadata.cover_url) {
+          const image = safeHttpsUrl(metadata.cover_url);
+          if (image && hostAllowed(image, parseJsonArray(source.image_hosts_json))) coverUrl = image.href;
+        }
+      } catch (error) { console.warn(`Game metadata lookup failed for ${source.slug}:`, error.message); }
+    }
+  }
+  return json({ ...row, description, cover_url: coverUrl, cover: row.cover_url ? `/api/image/${row.id}` : coverUrl, tags: row.tags ? row.tags.split("|").filter(Boolean) : [], sources: sourceRows.results || [], downloads: downloadRows.results || [] });
 }
 
 async function fetchAllowlisted(url, hosts, headers, maxRedirects = 4) {
