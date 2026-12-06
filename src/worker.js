@@ -1041,28 +1041,48 @@ const STARTER_GAMES = [
   { title:"城市：天际线", title_en:"Cities: Skylines", description:"以城市规划、道路交通和公共服务为核心的城市建造模拟游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/255710/header.jpg", cover_source_slug:"byrut", category:"模拟经营", game_type:"pc", tags:["模拟","经营","建造","城市"], sources:[{slug:"steam",source_url:"https://store.steampowered.com/app/255710/"}] }
 ];
 
+// Bump this only when source-config.json or STARTER_GAMES seed data must be re-applied.
+const CATALOG_SEED_VERSION = "2026-12-06-detail-performance-v1";
 let catalogInitialization = null;
 async function ensureCatalogSeed(request, env) {
   if (catalogInitialization) return catalogInitialization;
   catalogInitialization = (async () => {
-    // 首次访问自动建表，避免必须先进入后台手动初始化。
     await ensureDatabaseSchema(request, env);
-    const response = await env.ASSETS.fetch(new Request(new URL("/source-config.json", request.url)));
-    if (!response.ok) throw new Error("来源配置文件不可用，无法初始化游戏目录");
-    const config = await response.json();
-    for (const source of (Array.isArray(config.sources) ? config.sources : [])) await upsertSource(env, source);
-    await importGames(env, STARTER_GAMES);
-    // Backfill platform facts for records collected before the normalized platform table existed.
-    await env.DB.prepare(`
-      INSERT OR IGNORE INTO game_platforms(game_id, platform, source_slug)
-      SELECT DISTINCT g.id, 'mobile', gs.source_slug
-      FROM games g JOIN game_sources gs ON gs.game_id=g.id
-      WHERE gs.source_slug='vmos'
-         OR (gs.source_slug='80joy' AND lower(gs.source_url) LIKE '%/j2me%')
-         OR g.category LIKE '%手机%'
-         OR EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id=gt.tag_id
-                    WHERE gt.game_id=g.id AND (lower(t.name) LIKE '%mobile%' OR lower(t.name) LIKE '%android%' OR t.name LIKE '%手机%' OR t.name LIKE '%手游%'))
-    `).run();
+    const state = await env.DB.prepare("SELECT seed_version FROM catalog_seed_state WHERE id=1").first();
+    if (state?.seed_version === CATALOG_SEED_VERSION) return;
+
+    // D1-backed lease prevents multiple cold isolates from importing the same seed concurrently.
+    const lease = await env.DB.prepare(`
+      UPDATE catalog_seed_state
+      SET locked_until=datetime('now','+3 minutes'),updated_at=CURRENT_TIMESTAMP
+      WHERE id=1 AND locked_until<CURRENT_TIMESTAMP
+      RETURNING id
+    `).first();
+    if (!lease) return;
+
+    try {
+      const response = await env.ASSETS.fetch(new Request(new URL("/source-config.json", request.url)));
+      if (!response.ok) throw new Error("来源配置文件不可用，无法初始化游戏目录");
+      const config = await response.json();
+      for (const source of (Array.isArray(config.sources) ? config.sources : [])) await upsertSource(env, source);
+      await importGames(env, STARTER_GAMES);
+      // Backfill platform facts for records collected before the normalized platform table existed.
+      await env.DB.prepare(`
+        INSERT OR IGNORE INTO game_platforms(game_id, platform, source_slug)
+        SELECT DISTINCT g.id, 'mobile', gs.source_slug
+        FROM games g JOIN game_sources gs ON gs.game_id=g.id
+        WHERE gs.source_slug='vmos'
+           OR (gs.source_slug='80joy' AND lower(gs.source_url) LIKE '%/j2me%')
+           OR g.category LIKE '%手机%'
+           OR EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id=gt.tag_id
+                      WHERE gt.game_id=g.id AND (lower(t.name) LIKE '%mobile%' OR lower(t.name) LIKE '%android%' OR t.name LIKE '%手机%' OR t.name LIKE '%手游%'))
+      `).run();
+      await env.DB.prepare("UPDATE catalog_seed_state SET seed_version=?,locked_until=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=1")
+        .bind(CATALOG_SEED_VERSION).run();
+    } catch (error) {
+      await env.DB.prepare("UPDATE catalog_seed_state SET locked_until=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=1").run();
+      throw error;
+    }
   })();
   try { await catalogInitialization; }
   catch (error) { catalogInitialization = null; throw error; }
@@ -1158,18 +1178,43 @@ async function adminCollect(request, env) {
 
 async function ensureDatabaseSchema(request, env) {
   if (!env.ASSETS || !env.DB?.exec) throw new Error("数据库初始化能力不可用：请检查 DB 和 ASSETS 绑定");
-  const schemaResponse = await env.ASSETS.fetch(new Request(new URL("/schema.sql", request.url)));
-  if (!schemaResponse.ok) throw new Error("数据库结构文件未部署，请重新部署 Worker");
-  const schemaSql = await schemaResponse.text();
-  if (!schemaSql.trim()) throw new Error("数据库结构文件为空");
-  // D1 的 exec 对完整 schema 脚本处理不稳定；逐条 prepare/run，确保每条 SQL 都完整执行。
-  const statements = schemaSql.split(";").map((statement) => statement.trim()).filter(Boolean);
-  for (const statement of statements) {
-    await env.DB.prepare(statement).run();
+  // Fast path: existing databases already have the runtime columns and core tables.
+  // Avoid replaying every CREATE/INSERT statement from schema.sql on each cold Worker isolate.
+  let schemaReady = false;
+  try {
+    await env.DB.prepare("SELECT proxy_hosts_json FROM sources LIMIT 0").run();
+    await env.DB.prepare("SELECT id FROM games LIMIT 0").run();
+    await env.DB.prepare("SELECT id FROM game_sources LIMIT 0").run();
+    schemaReady = true;
+  } catch {}
+
+  if (!schemaReady) {
+    const schemaResponse = await env.ASSETS.fetch(new Request(new URL("/schema.sql", request.url)));
+    if (!schemaResponse.ok) throw new Error("数据库结构文件未部署，请重新部署 Worker");
+    const schemaSql = await schemaResponse.text();
+    if (!schemaSql.trim()) throw new Error("数据库结构文件为空");
+    // D1 的 exec 对完整 schema 脚本处理不稳定；逐条 prepare/run，确保每条 SQL 都完整执行。
+    const statements = schemaSql.split(";").map((statement) => statement.trim()).filter(Boolean);
+    for (const statement of statements) await env.DB.prepare(statement).run();
+    // Existing D1 databases receive the per-source game runtime allowlist.
+    try { await env.DB.prepare("ALTER TABLE sources ADD COLUMN proxy_hosts_json TEXT NOT NULL DEFAULT '[]'").run(); }
+    catch (error) { if (!/duplicate column name/i.test(String(error?.message || error))) throw error; }
   }
-  // Existing D1 databases receive the per-source game runtime allowlist without a manual migration.
-  try { await env.DB.prepare("ALTER TABLE sources ADD COLUMN proxy_hosts_json TEXT NOT NULL DEFAULT '[]'").run(); }
-  catch (error) { if (!/duplicate column name/i.test(String(error?.message || error))) throw error; }
+
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS catalog_seed_state (
+    id INTEGER PRIMARY KEY CHECK (id=1),
+    seed_version TEXT NOT NULL DEFAULT '',
+    indexes_version TEXT NOT NULL DEFAULT '',
+    locked_until TEXT NOT NULL DEFAULT '1970-01-01 00:00:00',
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`).run();
+  await env.DB.prepare("INSERT OR IGNORE INTO catalog_seed_state(id) VALUES (1)").run();
+
+  const state = await env.DB.prepare("SELECT indexes_version FROM catalog_seed_state WHERE id=1").first();
+  if (state?.indexes_version !== "search-v1") {
+    await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_games_status_updated_id ON games(status, updated_at DESC, id DESC)").run();
+    await env.DB.prepare("UPDATE catalog_seed_state SET indexes_version='search-v1',updated_at=CURRENT_TIMESTAMP WHERE id=1").run();
+  }
 }
 
 async function adminImport(request, env) {
