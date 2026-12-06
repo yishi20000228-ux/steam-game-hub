@@ -803,27 +803,40 @@ async function collectFeeds(env) {
     try {
       let items = [];
       if (source.feed_format === "html") {
+        let selectors = {};
+        try { selectors = JSON.parse(source.html_selectors_json || "{}"); } catch {}
+        const configuredUrls = Array.isArray(selectors.catalog_urls) ? selectors.catalog_urls : [];
+        const feedUrls = [...new Set([feedUrl.href, ...configuredUrls.map((value) => safeHttpsUrl(value)?.href).filter(Boolean)])]
+          .filter((value) => { const parsed = safeHttpsUrl(value); return parsed && hostAllowed(parsed, feedHosts); });
         const crawlState = await env.DB.prepare("SELECT next_page_url FROM source_crawl_state WHERE source_slug=?").bind(source.slug).first();
-        let pageUrl = crawlState?.next_page_url || feedUrl.href;
-        const visitedPages = new Set();
-        for (let pageIndex = 0; pageIndex < 3 && pageUrl && !visitedPages.has(pageUrl); pageIndex++) {
-          visitedPages.add(pageUrl);
-          const response = await fetchAllowlisted(pageUrl, feedHosts, { Accept: "text/html,application/xhtml+xml,application/json,application/rss+xml,application/xml,text/xml;q=0.9" });
-          if (!response.ok) break;
-          const feedLength = Number(response.headers.get("content-length") || 0);
-          if (feedLength > 5_000_000) break;
-          const body = await response.text();
-          if (body.length > 5_000_000) break;
-          const pageItems = await parseHtmlCatalog(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), source, pageUrl);
-          items.push(...pageItems.map((item) => ({ ...item, cover_source_slug: source.slug,
-            play_url: (source.kind === "online" || source.kind === "retro") ? (item.source_url || null) : null,
-            embed_allowed: false, downloads: [] })));
-          pageUrl = await findNextCatalogPage(body, source, pageUrl);
-          if (items.length >= 100) break;
+        let cursors = {};
+        try { cursors = JSON.parse(crawlState?.next_page_url || "{}"); } catch {}
+        if (!cursors || typeof cursors !== "object" || Array.isArray(cursors)) cursors = { [feedUrl.href]: crawlState?.next_page_url || feedUrl.href };
+        for (const catalogUrl of feedUrls) {
+          let pageUrl = cursors[catalogUrl] || catalogUrl;
+          const visitedPages = new Set();
+          for (let pageIndex = 0; pageIndex < 3 && pageUrl && !visitedPages.has(pageUrl); pageIndex++) {
+            visitedPages.add(pageUrl);
+            const response = await fetchAllowlisted(pageUrl, feedHosts, { Accept: "text/html,application/xhtml+xml,application/json,application/rss+xml,application/xml,text/xml;q=0.9" });
+            if (!response.ok) break;
+            const feedLength = Number(response.headers.get("content-length") || 0);
+            if (feedLength > 5_000_000) break;
+            const body = await response.text();
+            if (body.length > 5_000_000) break;
+            const pageItems = await parseHtmlCatalog(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), source, pageUrl);
+            items.push(...pageItems.map((item) => ({ ...item, cover_source_slug: source.slug,
+              play_url: (source.kind === "online" || source.kind === "retro") ? (item.source_url || null) : null,
+              embed_allowed: false, downloads: [] })));
+            const nextPage = await findNextCatalogPage(body, source, pageUrl);
+            pageUrl = nextPage || catalogUrl;
+            if (items.length >= 500) break;
+          }
+          cursors[catalogUrl] = pageUrl || catalogUrl;
+          if (items.length >= 500) break;
         }
-        const nextCursor = pageUrl || feedUrl.href;
         await env.DB.prepare(`INSERT INTO source_crawl_state(source_slug,next_page_url,updated_at) VALUES (?,?,CURRENT_TIMESTAMP)
-          ON CONFLICT(source_slug) DO UPDATE SET next_page_url=excluded.next_page_url,updated_at=CURRENT_TIMESTAMP`).bind(source.slug, nextCursor).run();
+          ON CONFLICT(source_slug) DO UPDATE SET next_page_url=excluded.next_page_url,updated_at=CURRENT_TIMESTAMP`)
+          .bind(source.slug, JSON.stringify(cursors)).run();
       } else {
         const response = await fetchAllowlisted(feedUrl.href, feedHosts, { Accept: "text/html,application/xhtml+xml,application/json,application/rss+xml,application/xml,text/xml;q=0.9" });
         if (!response.ok) continue;
