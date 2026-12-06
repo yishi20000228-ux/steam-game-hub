@@ -32,6 +32,14 @@ jobs:
           node scripts/build-edgeone.mjs
           test -f dist/index.html
           test -f dist/steam.html
-          test -f 'dist/cloud-functions/api/[[default]].js'
+          test -f 'cloud-functions/api/[[default]].js'
+      - name: Compile EdgeOne output and validate routes
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund
+          npx --yes edgeone@latest makers build
+          test -f .edgeone/assets/index.html
+          test -f .edgeone/cloud-functions/api-node/index.mjs
+          test -f .edgeone/cloud-functions/api-node/config.json
+          node --check .edgeone/cloud-functions/api-node/index.mjs
       - name: Validate source configuration
         run: node -e "JSON.parse(require('fs').readFileSync('public/source-config.json', 'utf8'))"
