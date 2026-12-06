@@ -32,6 +32,8 @@ jobs:
           node scripts/build-edgeone.mjs
           test -f dist/index.html
           test -f dist/steam.html
+          test ! -e dist/admin.html
+          test ! -e dist/admin.js
           test -f 'cloud-functions/api/[[default]].js'
       - name: Build and verify public Netlify site
         run: |
