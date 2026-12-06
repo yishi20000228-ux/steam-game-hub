@@ -630,8 +630,6 @@ function parseJsonCatalog(body, source, base) {
 
 
 // Discover GET-style JSON APIs referenced by page markup and first-party JS bundles.
-// This mirrors the network/API-discovery approach used by Playwright crawlers, but stays
-// inside the source host allowlist and avoids executing arbitrary site JavaScript.
 async function discoverJsonApiUrls(html, base, hosts) {
   const candidates = new Set();
   const add = (raw) => {
@@ -639,8 +637,8 @@ async function discoverJsonApiUrls(html, base, hosts) {
     if (!value || value.length > 500) return;
     const url = safeHttpsUrl(absoluteUrl(value, base));
     if (!url || !hostAllowed(url, hosts)) return;
-    if (/\.(?:js|css|png|jpe?g|webp|svg|woff2?)(?:$|\?)/i.test(url.pathname)) return;
-    if (/\/api\/|\/graphql(?:\/|$)|\/wp-json\/|\/ajax\/|\.json(?:$|\?)/i.test(url.pathname)) candidates.add(url.href);
+    if (/[.](?:js|css|png|jpe?g|webp|svg|woff2?)(?:$|[?])/i.test(url.pathname)) return;
+    if (/[/]api[/]|[/]graphql(?:[/]|$)|[/]wp-json[/]|[/]ajax[/]|[.]json(?:$|[?])/i.test(url.pathname)) candidates.add(url.href);
   };
   let scriptsRead = 0;
   for (const match of String(html).matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi)) {
@@ -653,12 +651,12 @@ async function discoverJsonApiUrls(html, base, hosts) {
       if (response.ok) {
         const js = await response.text();
         if (js.length <= 1_000_000) {
-          for (const m of js.matchAll(/["']((?:https?:)?\/\/[^"'\s]+|\/[^"'\s]{1,240})["']/g)) add(m[1]);
+          for (const m of js.matchAll(/["']((?:https?:)?[/][/][^"'\s]+|[/][^"'\s]{1,240})["']/g)) add(m[1]);
         }
       }
     } catch {}
   }
-  for (const m of String(html).matchAll(/["']((?:https?:)?\/\/[^"'\s]+|\/[^"'\s]{1,240})["']/g)) add(m[1]);
+  for (const m of String(html).matchAll(/["']((?:https?:)?[/][/][^"'\s]+|[/][^"'\s]{1,240})["']/g)) add(m[1]);
   return [...candidates].slice(0, 6);
 }
 async function parseHtmlCatalog(response, source, baseOverride) {
