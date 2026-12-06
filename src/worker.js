@@ -725,6 +725,11 @@ export default {
         const rows = await env.DB.prepare("SELECT slug,name,homepage,kind,enabled FROM sources ORDER BY kind,name").all();
         return json({ items: rows.results || [] });
       }
+      if (url.pathname === "/api/sources/status" && request.method === "GET") {
+        await ensureCatalogSeed(request, env);
+        const rows = await env.DB.prepare("SELECT s.slug, s.name, s.homepage, s.kind, s.enabled, CASE WHEN s.feed_url IS NOT NULL AND s.feed_format IS NOT NULL THEN 1 ELSE 0 END AS feed_configured, COUNT(DISTINCT CASE WHEN g.status='published' THEN gs.game_id END) AS game_count, MAX(gs.updated_at) AS last_game_updated FROM sources s LEFT JOIN game_sources gs ON gs.source_slug=s.slug LEFT JOIN games g ON g.id=gs.game_id GROUP BY s.slug ORDER BY s.kind, s.name").all();
+        return json({ items: (rows.results || []).map((row) => ({ ...row, enabled: Boolean(row.enabled), feed_configured: Boolean(row.feed_configured), game_count: Number(row.game_count || 0) })) });
+      }
       if (url.pathname.startsWith("/api/game/") && request.method === "GET") { await ensureCatalogSeed(request, env); return getGame(decodeURIComponent(url.pathname.split("/").pop()), env); }
       if (url.pathname.startsWith("/api/image/") && request.method === "GET") return imageProxy(Number(url.pathname.split("/").pop()), env, ctx);
       if (url.pathname.startsWith("/api/download/") && request.method === "GET") return downloadProxy(request, Number(url.pathname.split("/").pop()), env);
