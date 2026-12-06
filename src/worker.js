@@ -80,14 +80,14 @@ function inferGamePlatforms(item = {}, sourceSlug = "", catalogUrl = "") {
     item.description, item.title, item.package_name, item.android_package, item.manifest,
     item.archive_contents, item.inner_files, item.file_list, ...urls
   ].filter(Boolean).join(" ").toLowerCase();
-  const directAndroidFile = /\\.(?:apk|xapk|apkm|apks)(?:$|[?#])/i.test(urls.join(" "));
-  const archiveHasAndroidPayload = /\\.(?:zip|7z|rar)(?:$|[?#])/i.test(urls.join(" ")) &&
-    /(?:\\.apk(?:\\b|$)|androidmanifest\\.xml|lib\\/(?:armeabi|arm64|x86)|\\bobb\\b|\\bapks?\\b)/i.test(text);
+  const directAndroidFile = /\.(?:apk|xapk|apkm|apks)(?:$|[?#])/i.test(urls.join(" "));
+  const archiveHasAndroidPayload = /\.(?:zip|7z|rar)(?:$|[?#])/i.test(urls.join(" ")) &&
+    /(?:\.apk(?:\b|$)|androidmanifest\.xml|lib\/(?:armeabi|arm64|x86)|\bobb\b|\bapks?\b)/i.test(text);
   const platforms = new Set();
   if (directAndroidFile || archiveHasAndroidPayload || slug === "vmos" ||
-      (slug === "80joy" && /\\/j2me\\/?(?:\\?|$)/i.test(urls.join(" "))) ||
-      (slug === "xkkgame" && /\\/category\\/mobile-games(?:\\/|$)/i.test(urls.join(" ")))) platforms.add("mobile");
-  if (/android|安卓|ios|iphone|ipad|j2me|java\\s*me|手机游戏|手游|移动端|mobile game|\\bgoogle play\\b|\\bapk\\b|\\bxapk\\b|\\bapkm\\b|\\bapks\\b/.test(text)) platforms.add("mobile");
+      (slug === "80joy" && /\/j2me\/?(?:\?|$)/i.test(urls.join(" "))) ||
+      (slug === "xkkgame" && /\/category\/mobile-games(?:\/|$)/i.test(urls.join(" ")))) platforms.add("mobile");
+  if (/android|安卓|ios|iphone|ipad|j2me|java\s*me|手机游戏|手游|移动端|mobile game|\bgoogle play\b|\bapk\b|\bxapk\b|\bapkm\b|\bapks\b/.test(text)) platforms.add("mobile");
   if (/windows|win32|win64|pc游戏|电脑游戏|steam deck|linux|macos/.test(text)) platforms.add("pc");
   if (/browser|web game|网页游戏|在线游戏|h5游戏/.test(text) || ["poki","crazygames","cartoongames","fruit-ninja-web","slither","slowroads","play-cs","douyin-mini","board-games"].includes(slug)) platforms.add("browser");
   if (slug === "80joy" && !platforms.has("mobile")) platforms.add("retro");
