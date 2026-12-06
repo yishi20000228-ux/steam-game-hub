@@ -433,6 +433,15 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
     headers.set("cache-control", "private, no-store");
     return new Response(null, { status, headers });
   }
+  if (/^text\\/css/i.test(contentType) && status >= 200 && status < 300) {
+    const cssText = await upstream.text();
+    if (cssText.length > 2_000_000) return text("CSS 文件过大，已停止重写", 413);
+    const proxySlug = steam ? "steam" : slug;
+    const rewrittenCss = cssText
+      .replace(/url\\((['"]?)(.*?)\\1\\)/gi, (match, quote, value) => 'url("' + rewriteProxyUrl(value, finalUrl.href, proxySlug, hosts) + '")')
+      .replace(/@import\\s+(['"])(.*?)\\1/gi, (match, quote, value) => '@import "' + rewriteProxyUrl(value, finalUrl.href, proxySlug, hosts) + '"');
+    return new Response(rewrittenCss, { status, headers: { "content-type": contentType, "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+  }
   if (/^(?:text\/html|application\/xhtml\+xml)/i.test(contentType) && status >= 200 && status < 300) {
     const proxyScript = "<script>(function(){const hosts=" + JSON.stringify(hosts) + ";const base=" + JSON.stringify(finalUrl.href) + ";const slug=" + JSON.stringify(steam ? "steam" : slug) + ";const allowed=u=>{try{const x=new URL(u,base);return hosts.some(h=>x.hostname===h||x.hostname.endsWith('.'+h))}catch{return false}};const route=u=>'/api/'+(slug==='steam'?'steam/page?url=':'source-proxy/'+encodeURIComponent(slug)+'?url=')+encodeURIComponent(new URL(u,base).href);const f=window.fetch;window.fetch=function(input,init){try{const u=typeof input==='string'?input:input.url;if(allowed(u)){const method=(init&&init.method)||(input&&input.method)||'GET';if(/^(GET|HEAD)$/i.test(method))return f.call(this,route(u),init)}}catch(e){}return f.call(this,input,init)};const xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(method,url){try{if(/^(GET|HEAD)$/i.test(method)&&allowed(url))url=route(url)}catch(e){}return xo.apply(this,[method,url,...Array.prototype.slice.call(arguments,2)])};})();</script>";
     const rewriter = new HTMLRewriter().on("*", {
