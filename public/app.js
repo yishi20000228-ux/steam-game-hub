@@ -38,6 +38,9 @@
     } else if (game.first_download_id) {
       action = `<a class="action-btn primary" href="/api/download/${Number(game.first_download_id)}">下载${game.download_count > 1 ? `（${Number(game.download_count)} 个来源）` : ""}</a>`;
     }
+    const detailAction = game.external && sourceLinks.length
+      ? `<a class="action-btn" href="${escapeHtml(sourceLinks[0].url)}" target="_blank" rel="noopener noreferrer">商店详情</a>`
+      : `<a class="action-btn" href="/game.html?slug=${encodeURIComponent(game.slug)}">详情</a>`;
     return `<article class="game-card">
       <div class="cover-wrap">${cover}<div class="cover-fallback" ${game.cover ? "hidden" : ""}>${escapeHtml(game.title)}</div><span class="type-label">${typeLabel(game.game_type)}</span></div>
       <div class="game-info">
@@ -46,7 +49,7 @@
         ${game.description ? `<p class="game-description">${escapeHtml(game.description)}</p>` : ""}
         <div class="tag-list">${tags}</div>
         ${sources ? `<div class="source-list" style="margin-top:10px">${sources}</div>` : ""}
-        <div class="card-actions">${action}<a class="action-btn" href="/game.html?slug=${encodeURIComponent(game.slug)}">详情</a></div>
+        <div class="card-actions">${action}${detailAction}</div>
       </div>
     </article>`;
   }
