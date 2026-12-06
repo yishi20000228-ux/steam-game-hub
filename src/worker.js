@@ -405,7 +405,7 @@ function cookiesForUpstream(request, targetHost) {
   }
   return output.join("; ");
 }
-function rewriteProxySetCookie(cookie, responseHost, slug, hosts) {
+function rewriteProxySetCookie(cookie, responseHost, proxyPath, hosts) {
   const parts = String(cookie).split(";");
   const first = parts.shift() || "";
   const equals = first.indexOf("=");
@@ -432,11 +432,11 @@ function rewriteProxySetCookie(cookie, responseHost, slug, hosts) {
   try {
     if (!hostAllowed(new URL("https://" + domain), hosts)) return null;
   } catch { return null; }
-  attributes.push("Path=/api/source-proxy/" + encodeURIComponent(slug));
+  attributes.push("Path=" + proxyPath);
   if (!attributes.some((attribute) => /^secure$/i.test(attribute))) attributes.push("Secure");
   return proxyCookiePrefix(domain) + originalName + "=" + value + "; " + attributes.join("; ");
 }
-function appendProxyCookies(outputHeaders, upstreamHeaders, targetHost, slug, hosts) {
+function appendProxyCookies(outputHeaders, upstreamHeaders, targetHost, proxyPath, hosts) {
   let cookies = [];
   if (typeof upstreamHeaders.getSetCookie === "function") cookies = upstreamHeaders.getSetCookie();
   else {
@@ -444,7 +444,7 @@ function appendProxyCookies(outputHeaders, upstreamHeaders, targetHost, slug, ho
     if (value) cookies = [value];
   }
   for (const cookie of cookies) {
-    const rewritten = rewriteProxySetCookie(cookie, targetHost, slug, hosts);
+    const rewritten = rewriteProxySetCookie(cookie, targetHost, proxyPath, hosts);
     if (rewritten) outputHeaders.append("Set-Cookie", rewritten);
   }
 }
@@ -595,6 +595,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
       const value = upstream.headers.get(key); if (value) headers.set(key, value);
     }
     headers.set("cache-control", "private, no-store");
+    appendProxyCookies(headers, upstream.headers, finalUrl.hostname, steam ? "/api/steam/page" : "/api/source-proxy/" + encodeURIComponent(slug), hosts);
     return new Response(null, { status, headers });
   }
   if (/^text\/css/i.test(contentType) && status >= 200 && status < 300) {
@@ -605,7 +606,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
       .replace(/url\((['"]?)(.*?)\1\)/gi, (match, quote, value) => 'url("' + rewriteProxyUrl(value, finalUrl.href, proxySlug, hosts) + '")')
       .replace(/@import\s+(['"])(.*?)\1/gi, (match, quote, value) => '@import "' + rewriteProxyUrl(value, finalUrl.href, proxySlug, hosts) + '"');
     const cssHeaders = new Headers({ "content-type": contentType, "cache-control": "no-store", "x-content-type-options": "nosniff" });
-    appendProxyCookies(cssHeaders, upstream.headers, finalUrl.hostname, slug, hosts);
+    appendProxyCookies(cssHeaders, upstream.headers, finalUrl.hostname, steam ? "/api/steam/page" : "/api/source-proxy/" + encodeURIComponent(slug), hosts);
     return new Response(rewrittenCss, { status, headers: cssHeaders });
   }
   if (/^(?:text\/html|application\/xhtml\+xml)/i.test(contentType) && status >= 200 && status < 300) {
@@ -625,7 +626,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
       }
     }).on("head", { element(element) { element.prepend(proxyScript, { html: true }); } });
     const headers = new Headers({ "content-type": contentType, "cache-control": "no-store", "x-content-type-options": "nosniff" });
-    appendProxyCookies(headers, upstream.headers, finalUrl.hostname, slug, hosts);
+    appendProxyCookies(headers, upstream.headers, finalUrl.hostname, steam ? "/api/steam/page" : "/api/source-proxy/" + encodeURIComponent(slug), hosts);
     return rewriter.transform(new Response(upstream.body, { status, headers }));
   }
   const headers = new Headers();
