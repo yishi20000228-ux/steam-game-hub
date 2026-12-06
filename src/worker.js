@@ -353,6 +353,114 @@ async function downloadProxy(request, id, env) {
   }
 }
 
+
+function proxyRouteFor(slug, targetUrl) {
+  const encoded = encodeURIComponent(targetUrl);
+  return slug === "steam" ? "/api/steam/page?url=" + encoded : "/api/source-proxy/" + encodeURIComponent(slug) + "?url=" + encoded;
+}
+function rewriteProxyUrl(raw, baseUrl, slug, hosts) {
+  if (!raw) return raw;
+  const value = String(raw).trim();
+  if (!value || value.startsWith("#") || /^(?:data:|blob:|javascript:|mailto:|tel:|about:)/i.test(value)) return raw;
+  try {
+    const target = new URL(value, baseUrl);
+    if (!["http:", "https:"].includes(target.protocol) || !hostAllowed(target, hosts)) return raw;
+    return proxyRouteFor(slug, target.href);
+  } catch { return raw; }
+}
+function rewriteProxySrcset(value, baseUrl, slug, hosts) {
+  return String(value || "").split(",").map((candidate) => {
+    const parts = candidate.trim().split(/\s+/);
+    if (!parts[0]) return candidate;
+    parts[0] = rewriteProxyUrl(parts[0], baseUrl, slug, hosts);
+    return parts.join(" ");
+  }).join(", ");
+}
+async function sourceSiteProxy(request, env, slug, steam = false) {
+  if (!["GET", "HEAD"].includes(request.method)) return text("代理目前只允许 GET 和 HEAD 请求", 405, { Allow: "GET, HEAD" });
+  const requestUrl = new URL(request.url);
+  const raw = requestUrl.searchParams.get("url") || "";
+  if (!raw || raw.length > 4096) return text("目标地址无效", 400);
+  const target = safeHttpsUrl(raw, true);
+  let hosts = [];
+  if (steam) hosts = ["store.steampowered.com", "steamstatic.com"];
+  else {
+    if (!/^[a-z0-9-]{1,60}$/.test(slug || "")) return text("资源站标识无效", 400);
+    const source = await env.DB.prepare("SELECT slug,enabled,feed_hosts_json,image_hosts_json,download_hosts_json FROM sources WHERE slug=?").bind(slug).first();
+    if (!source || !source.enabled) return text("资源站不存在或已停用", 404);
+    hosts = [...new Set([...parseJsonArray(source.feed_hosts_json), ...parseJsonArray(source.image_hosts_json), ...parseJsonArray(source.download_hosts_json)])];
+  }
+  if (!target || !hostAllowed(target, hosts)) return text("目标域名不在该来源的代理白名单中", 403);
+  const upstreamHeaders = new Headers({
+    Accept: request.headers.get("Accept") || "text/html,application/xhtml+xml,application/json,*/*;q=0.8",
+    "User-Agent": "Mozilla/5.0 (compatible; SteamGameHub/1.0; +game discovery)"
+  });
+  const range = request.headers.get("Range");
+  if (range && /^bytes=\d*-\d*(?:,\s*\d*-\d*)*$/.test(range) && range.length <= 200) upstreamHeaders.set("Range", range);
+  const ifRange = request.headers.get("If-Range");
+  if (ifRange && ifRange.length <= 200) upstreamHeaders.set("If-Range", ifRange);
+  let upstream;
+  let finalUrl = target;
+  try {
+    for (let hop = 0; hop <= 4; hop++) {
+      if (!safeHttpsUrl(finalUrl.href, true) || !hostAllowed(finalUrl, hosts)) return text("资源站跳转到了未授权域名，已阻止", 403);
+      upstream = await fetch(finalUrl.href, { method: request.method, headers: upstreamHeaders, redirect: "manual" });
+      if (![301,302,303,307,308].includes(upstream.status)) break;
+      const location = upstream.headers.get("location");
+      if (!location || hop === 4) return text("资源站重定向次数过多", 502);
+      finalUrl = new URL(location, finalUrl);
+    }
+  } catch (error) {
+    console.warn("Source site proxy failed:", slug || "steam", error?.message || error);
+    return text("上游网站暂时无法连接，请稍后重试或使用原站直连", 502);
+  }
+  if (!upstream) return text("上游网站没有返回响应", 502);
+  const status = upstream.status;
+  const location = upstream.headers.get("location");
+  if ([301,302,303,307,308].includes(status) && location) {
+    try {
+      const redirectTarget = new URL(location, finalUrl);
+      if (!hostAllowed(redirectTarget, hosts)) return text("资源站跳转到了未授权域名，已阻止", 403);
+      return new Response(null, { status, headers: { Location: proxyRouteFor(steam ? "steam" : slug, redirectTarget.href), "Cache-Control": "no-store" } });
+    } catch { return text("资源站重定向地址无效", 502); }
+  }
+  const contentType = upstream.headers.get("content-type") || "application/octet-stream";
+  if (request.method === "HEAD") {
+    const headers = new Headers();
+    for (const key of ["content-type","content-length","content-range","accept-ranges","etag","last-modified"]) {
+      const value = upstream.headers.get(key); if (value) headers.set(key, value);
+    }
+    headers.set("cache-control", "private, no-store");
+    return new Response(null, { status, headers });
+  }
+  if (/^(?:text\/html|application\/xhtml\+xml)/i.test(contentType) && status >= 200 && status < 300) {
+    const proxyScript = "<script>(function(){const hosts=" + JSON.stringify(hosts) + ";const base=" + JSON.stringify(finalUrl.href) + ";const slug=" + JSON.stringify(steam ? "steam" : slug) + ";const allowed=u=>{try{const x=new URL(u,base);return hosts.some(h=>x.hostname===h||x.hostname.endsWith('.'+h))}catch{return false}};const route=u=>'/api/'+(slug==='steam'?'steam/page?url=':'source-proxy/'+encodeURIComponent(slug)+'?url=')+encodeURIComponent(new URL(u,base).href);const f=window.fetch;window.fetch=function(input,init){try{const u=typeof input==='string'?input:input.url;if(allowed(u)){const method=(init&&init.method)||(input&&input.method)||'GET';if(/^(GET|HEAD)$/i.test(method))return f.call(this,route(u),init)}}catch(e){}return f.call(this,input,init)};const xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(method,url){try{if(/^(GET|HEAD)$/i.test(method)&&allowed(url))url=route(url)}catch(e){}return xo.apply(this,[method,url,...Array.prototype.slice.call(arguments,2)])};})();</script>";
+    const rewriter = new HTMLRewriter().on("*", {
+      element(element) {
+        for (const attr of ["href","src","action","poster","data-src","data-original","data-lazy-src"]) {
+          const value = element.getAttribute(attr);
+          if (value) element.setAttribute(attr, rewriteProxyUrl(value, finalUrl.href, steam ? "steam" : slug, hosts));
+        }
+        for (const attr of ["srcset","data-srcset"]) {
+          const value = element.getAttribute(attr);
+          if (value) element.setAttribute(attr, rewriteProxySrcset(value, finalUrl.href, steam ? "steam" : slug, hosts));
+        }
+        const style = element.getAttribute("style");
+        if (style) element.setAttribute("style", style.replace(/url\((['"]?)(.*?)\1\)/gi, (match, quote, value) => 'url("' + rewriteProxyUrl(value, finalUrl.href, steam ? "steam" : slug, hosts) + '")'));
+      }
+    }).on("head", { element(element) { element.append(proxyScript, { html: true }); } });
+    const headers = new Headers({ "content-type": contentType, "cache-control": "no-store", "x-content-type-options": "nosniff" });
+    return rewriter.transform(new Response(upstream.body, { status, headers }));
+  }
+  const headers = new Headers();
+  for (const key of ["content-type","content-length","content-range","accept-ranges","etag","last-modified","content-disposition"]) {
+    const value = upstream.headers.get(key); if (value) headers.set(key, value);
+  }
+  headers.set("cache-control", "private, no-store");
+  headers.set("x-content-type-options", "nosniff");
+  return new Response(upstream.body, { status, headers });
+}
+
 async function steamImageProxy(request, ctx) {
   const raw = new URL(request.url).searchParams.get("url") || "";
   if (!raw || raw.length > 2048) return text("Steam 图片地址无效", 400);
@@ -1212,6 +1320,8 @@ export default {
         }
       }
       if (url.pathname === "/api/steam/search" && request.method === "GET") return steamStoreSearch(request, env, ctx);
+      if (url.pathname === "/api/steam/page" && ["GET","HEAD"].includes(request.method)) return sourceSiteProxy(request, env, "steam", true);
+      if (url.pathname.startsWith("/api/source-proxy/") && ["GET","HEAD"].includes(request.method)) return sourceSiteProxy(request, env, decodeURIComponent(url.pathname.split("/").pop()), false);
       if (url.pathname === "/api/steam/image" && request.method === "GET") return steamImageProxy(request, ctx);
       if (url.pathname === "/api/search" && request.method === "GET") {
         try { return await searchGames(request, env, ctx); }
