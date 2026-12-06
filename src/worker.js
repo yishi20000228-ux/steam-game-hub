@@ -433,13 +433,13 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
     headers.set("cache-control", "private, no-store");
     return new Response(null, { status, headers });
   }
-  if (/^text\\/css/i.test(contentType) && status >= 200 && status < 300) {
+  if (/^text\/css/i.test(contentType) && status >= 200 && status < 300) {
     const cssText = await upstream.text();
     if (cssText.length > 2_000_000) return text("CSS 文件过大，已停止重写", 413);
     const proxySlug = steam ? "steam" : slug;
     const rewrittenCss = cssText
-      .replace(/url\\((['"]?)(.*?)\\1\\)/gi, (match, quote, value) => 'url("' + rewriteProxyUrl(value, finalUrl.href, proxySlug, hosts) + '")')
-      .replace(/@import\\s+(['"])(.*?)\\1/gi, (match, quote, value) => '@import "' + rewriteProxyUrl(value, finalUrl.href, proxySlug, hosts) + '"');
+      .replace(/url\((['"]?)(.*?)\1\)/gi, (match, quote, value) => 'url("' + rewriteProxyUrl(value, finalUrl.href, proxySlug, hosts) + '")')
+      .replace(/@import\s+(['"])(.*?)\1/gi, (match, quote, value) => '@import "' + rewriteProxyUrl(value, finalUrl.href, proxySlug, hosts) + '"');
     return new Response(rewrittenCss, { status, headers: { "content-type": contentType, "cache-control": "no-store", "x-content-type-options": "nosniff" } });
   }
   if (/^(?:text\/html|application\/xhtml\+xml)/i.test(contentType) && status >= 200 && status < 300) {
