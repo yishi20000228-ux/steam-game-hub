@@ -25,7 +25,7 @@
       : "";
     const sourceLinks = (game.source_links || []).filter((source) => /^https:\/\//i.test(source.url || ""));
     const sources = sourceLinks.length
-      ? sourceLinks.map((source) => `<a class="source-chip" href="${escapeHtml(source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.name)} 原始页面 ↗</a>`).join("")
+      ? sourceLinks.map((source) => `<a class="source-chip" href="${escapeHtml(source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.name)} 游戏/下载页 ↗</a>`).join("")
       : (game.sources || []).map((name) => `<span class="source-chip">${escapeHtml(name)}</span>`).join("");
     const tags = (game.tags || []).map((tag) => `<button class="game-tag" type="button" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`).join("");
     let action = sourceLinks.length
