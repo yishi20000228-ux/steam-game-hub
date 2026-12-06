@@ -817,6 +817,9 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
   for (const key of ["content-type","content-length","content-range","accept-ranges","etag","last-modified","content-disposition"]) {
     const value = upstream.headers.get(key); if (value) headers.set(key, value);
   }
+  if (steam && /\/client\/installer\/SteamSetup\.exe$/i.test(finalUrl.pathname) && !headers.has("content-disposition")) {
+    headers.set("content-disposition", 'attachment; filename="SteamSetup.exe"');
+  }
   headers.set("cache-control", "private, no-store");
   headers.set("x-content-type-options", "nosniff");
   appendProxyCookies(headers, upstream.headers, finalUrl.hostname, proxyPath, hosts, redirectCookies);
