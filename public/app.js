@@ -19,7 +19,26 @@
     }));
   }
   function typeLabel(type) { return type === "online" ? "在线游玩" : type === "mobile" ? "手机游戏" : type === "retro" ? "怀旧游戏" : "PC 游戏"; }
+  function generatedCover(game, variant = "card") {
+    const seedText = String(game.slug || game.title || "game");
+    let seed = 0;
+    for (let i = 0; i < seedText.length; i++) seed = (seed * 31 + seedText.charCodeAt(i)) >>> 0;
+    const palette = seed % 6;
+    const category = String(game.category || "游戏");
+    const glyph = /赛车|竞速|驾驶|汽车/.test(category) ? "🏁" : /射击|动作|格斗/.test(category) ? "⚔️" : /益智|解谜|棋牌/.test(category) ? "🧩" : /体育|运动/.test(category) ? "🏆" : /怀旧|街机|模拟器/.test(category) || game.game_type === "retro" ? "🕹️" : "🎮";
+    const kind = typeLabel(game.game_type);
+    const className = variant === "detail" ? "detail-poster-fallback" : "cover-fallback";
+    return `<div class="${className} generated-cover generated-cover-p${palette}" role="img" aria-label="${escapeHtml(game.title)} 自动生成封面">
+      <span class="generated-cover-brand">SGH <i>／</i> GAME LIBRARY</span>
+      <span class="generated-cover-orbit" aria-hidden="true"></span>
+      <span class="generated-cover-emblem" aria-hidden="true">${glyph}</span>
+      <strong class="generated-cover-title">${escapeHtml(game.title)}</strong>
+      <span class="generated-cover-meta">${escapeHtml(kind)} <i>·</i> ${escapeHtml(category)}</span>
+      <span class="generated-cover-foot">AUTO COVER · STEAM GAME HUB</span>
+    </div>`;
+  }
   function cardHtml(game) {
+    const fallback = generatedCover(game);
     const cover = game.cover
       ? `<img loading="lazy" decoding="async" fetchpriority="low" src="${escapeHtml(game.cover)}" alt="${escapeHtml(game.title)}" onerror="this.remove();this.parentElement.querySelector('.cover-fallback').hidden=false">`
       : "";
@@ -41,7 +60,7 @@
       ? `<a class="action-btn" href="${escapeHtml(sourceLinks[0].url)}" target="_blank" rel="noopener noreferrer">商店详情</a>`
       : `<a class="action-btn" href="/game.html?slug=${encodeURIComponent(game.slug)}">游戏详情</a>`;
     return `<article class="game-card">
-      <div class="cover-wrap">${cover}<div class="cover-fallback" ${game.cover ? "hidden" : ""}>${escapeHtml(game.title)}</div><span class="type-label">${typeLabel(game.game_type)}</span></div>
+      <div class="cover-wrap">${cover}${fallback.replace('class="cover-fallback generated-cover','class="cover-fallback generated-cover') .replace('role="img"','hidden="'+(game.cover ? "hidden" : "")+'" role="img"')}<span class="type-label">${typeLabel(game.game_type)}</span></div>
       <div class="game-info">
         <div class="title-row"><h3>${escapeHtml(game.title)}</h3></div>
         ${game.title_en ? `<div class="game-en">${escapeHtml(game.title_en)}</div>` : ""}
