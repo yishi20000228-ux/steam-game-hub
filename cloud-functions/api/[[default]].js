@@ -175,7 +175,7 @@ export async function onRequest(context) {
       (destination.hostname === "store.steampowered.com" ||
        destination.hostname === "steamstatic.com" ||
        destination.hostname.endsWith(".steamstatic.com"));
-    const authPath = /(?:^|\\/)(?:login|openid|openidlogin|account|join|register|signup|signin|logout|twofactor|mobileconf|auth|password|recover)(?:\\/|$)/i.test(destination.pathname);
+    const authPath = destination.pathname.split("/").some((part) => ["login","openid","openidlogin","account","join","register","signup","signin","logout","twofactor","mobileconf","auth","password","recover"].includes(part.toLowerCase()));
     if (!permittedHost || authPath || destination.username || destination.password) {
       return new Response("本站只代理 Steam 公开商店与静态资源，登录及账号路径已关闭。", {
         status: 403,
