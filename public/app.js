@@ -6,7 +6,7 @@
   const apiStatus = $("api-status");
   const playDialog = $("play-dialog"), playFrame = $("play-frame");
   const popularTags = ["动作", "RPG", "射击", "冒险", "模拟", "经营", "休闲", "怀旧", "在线小游戏", "开放世界"];
-  let page = 1, total = 0, activeTag = "", debounceTimer = null, sourceCatalog = [], activeSearchController = null, searchRequestId = 0;
+  let page = 1, total = 0, activeTag = new URLSearchParams(location.search).get("tag") || "", debounceTimer = null, sourceCatalog = [], activeSearchController = null, searchRequestId = 0;
 
   function escapeHtml(value) {
     return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -98,7 +98,7 @@
       pagination.hidden = true;
     }
   }
-  form.addEventListener("submit", (event) => { event.preventDefault(); page = 1; loadResults(); });
+  form.addEventListener("submit", (event) => { event.preventDefault(); clearTimeout(debounceTimer); page = 1; loadResults(); });
   input.addEventListener("input", () => {
     if (steamStoreLink) steamStoreLink.href = "/steam.html?q=" + encodeURIComponent(input.value.trim());
     clearTimeout(debounceTimer);
