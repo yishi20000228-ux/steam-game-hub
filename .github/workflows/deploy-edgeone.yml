@@ -23,15 +23,16 @@ jobs:
       - name: Install function dependencies
         run: npm install --ignore-scripts --no-audit --no-fund
 
-      - name: Build EdgeOne static site and API function
-        run: npm run build:edgeone
+      - name: Build static assets and compile EdgeOne Cloud Functions
+        run: npx --yes edgeone@latest makers build
 
-      - name: Validate deployment package
+      - name: Validate EdgeOne Build Output
         run: |
-          test -f dist/index.html
-          test -f dist/steam.html
-          test -f 'dist/cloud-functions/api/[[default]].js'
-          node --check 'dist/cloud-functions/api/[[default]].js'
+          test -f .edgeone/assets/index.html
+          test -f .edgeone/assets/steam.html
+          test -f .edgeone/cloud-functions/api-node/index.mjs
+          test -f .edgeone/cloud-functions/api-node/config.json
+          node --check .edgeone/cloud-functions/api-node/index.mjs
 
       - name: Deploy to EdgeOne Pages
         env:
@@ -41,4 +42,4 @@ jobs:
             echo "::warning::Skipped deployment: add EDGEONE_API_TOKEN in GitHub Settings > Secrets and variables > Actions."
             exit 0
           fi
-          npx --yes edgeone@latest pages deploy ./dist -n steam-game-hub -t "$EDGEONE_API_TOKEN"
+          npx --yes edgeone@latest pages deploy ./.edgeone -n steam-game-hub -t "$EDGEONE_API_TOKEN"
