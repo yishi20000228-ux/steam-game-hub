@@ -376,12 +376,66 @@ function rewriteProxySrcset(value, baseUrl, slug, hosts) {
     return parts.join(" ");
   }).join(", ");
 }
+async function proxyWebSocket(request, target, hosts) {
+  const protocols = request.headers.get("sec-websocket-protocol");
+  const headers = new Headers({ Upgrade: "websocket" });
+  if (protocols) headers.set("Sec-WebSocket-Protocol", protocols);
+  let upstream;
+  try {
+    upstream = await fetch(target.href, { headers, redirect: "manual" });
+  } catch (error) {
+    console.warn("WebSocket upstream handshake failed:", error?.message || error);
+    return text("游戏服务器 WebSocket 连接失败，请尝试原站入口", 502);
+  }
+  if (upstream.status !== 101 || !upstream.webSocket) {
+    try { await upstream.body?.cancel(); } catch {}
+    return text("上游游戏服务器不接受 WebSocket 连接", 502);
+  }
+  const pair = new WebSocketPair();
+  const client = pair[0];
+  const server = pair[1];
+  const remote = upstream.webSocket;
+  server.accept({ allowHalfOpen: true });
+  remote.accept({ allowHalfOpen: true });
+  const forward = (from, to) => {
+    from.addEventListener("message", (event) => {
+      if (to.readyState !== WebSocket.OPEN) return;
+      try { to.send(event.data); } catch { try { to.close(1011, "Proxy forwarding failed"); } catch {} }
+    });
+    from.addEventListener("close", (event) => {
+      if (to.readyState === WebSocket.OPEN || to.readyState === WebSocket.CONNECTING) {
+        try {
+          const code = event.code >= 1000 && event.code < 5000 && ![1004,1005,1006,1015].includes(event.code) ? event.code : 1000;
+          to.close(code, cleanString(event.reason, 100));
+        } catch { try { to.close(); } catch {} }
+      }
+    });
+    from.addEventListener("error", () => {
+      try { if (to.readyState === WebSocket.OPEN) to.close(1011, "Upstream connection error"); } catch {}
+    });
+  };
+  forward(server, remote);
+  forward(remote, server);
+  const responseHeaders = new Headers();
+  const selectedProtocol = upstream.headers.get("sec-websocket-protocol");
+  if (selectedProtocol) responseHeaders.set("Sec-WebSocket-Protocol", selectedProtocol);
+  return new Response(null, { status: 101, webSocket: client, headers: responseHeaders });
+}
+
+function proxyTargetUrl(raw, allowHttp = true) {
+  try {
+    const parsed = new URL(String(raw));
+    if (parsed.protocol === "ws:") parsed.protocol = "http:";
+    if (parsed.protocol === "wss:") parsed.protocol = "https:";
+    return safeHttpsUrl(parsed.href, allowHttp);
+  } catch { return null; }
+}
+
 async function sourceSiteProxy(request, env, slug, steam = false) {
-  if (!["GET", "HEAD"].includes(request.method)) return text("代理目前只允许 GET 和 HEAD 请求", 405, { Allow: "GET, HEAD" });
   const requestUrl = new URL(request.url);
   const raw = requestUrl.searchParams.get("url") || "";
   if (!raw || raw.length > 4096) return text("目标地址无效", 400);
-  const target = safeHttpsUrl(raw, true);
+  const target = proxyTargetUrl(raw, true);
   let hosts = [];
   if (steam) hosts = ["store.steampowered.com", "steamstatic.com"];
   else {
@@ -391,24 +445,47 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
     hosts = [...new Set([...parseJsonArray(source.feed_hosts_json), ...parseJsonArray(source.image_hosts_json), ...parseJsonArray(source.download_hosts_json)])];
   }
   if (!target || !hostAllowed(target, hosts)) return text("目标域名不在该来源的代理白名单中", 403);
+
+  const isWebSocket = request.headers.get("upgrade")?.toLowerCase() === "websocket";
+  if (isWebSocket) {
+    if (request.method !== "GET") return text("WebSocket 连接必须使用 GET", 405);
+    return proxyWebSocket(request, target, hosts);
+  }
+  if (!["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"].includes(request.method)) {
+    return text("代理不支持该请求方法", 405, { Allow: "GET, HEAD, POST, PUT, PATCH, DELETE" });
+  }
+
   const upstreamHeaders = new Headers({
     Accept: request.headers.get("Accept") || "text/html,application/xhtml+xml,application/json,*/*;q=0.8",
     "User-Agent": "Mozilla/5.0 (compatible; SteamGameHub/1.0; +game discovery)"
   });
-  const range = request.headers.get("Range");
-  if (range && /^bytes=\d*-\d*(?:,\s*\d*-\d*)*$/.test(range) && range.length <= 200) upstreamHeaders.set("Range", range);
-  const ifRange = request.headers.get("If-Range");
-  if (ifRange && ifRange.length <= 200) upstreamHeaders.set("If-Range", ifRange);
-  let upstream;
+  for (const key of ["content-type", "accept-language", "range", "if-range"]) {
+    const value = request.headers.get(key);
+    if (value && value.length <= 2048) upstreamHeaders.set(key, value);
+  }
+  let method = request.method;
   let finalUrl = target;
+  let upstream;
   try {
     for (let hop = 0; hop <= 4; hop++) {
       if (!safeHttpsUrl(finalUrl.href, true) || !hostAllowed(finalUrl, hosts)) return text("资源站跳转到了未授权域名，已阻止", 403);
-      upstream = await fetch(finalUrl.href, { method: request.method, headers: upstreamHeaders, redirect: "manual" });
+      const init = { method, headers: upstreamHeaders, redirect: "manual" };
+      if (!["GET", "HEAD"].includes(method)) {
+        init.body = request.clone().body;
+        init.duplex = "half";
+      }
+      upstream = await fetch(finalUrl.href, init);
       if (![301,302,303,307,308].includes(upstream.status)) break;
       const location = upstream.headers.get("location");
       if (!location || hop === 4) return text("资源站重定向次数过多", 502);
-      finalUrl = new URL(location, finalUrl);
+      const nextUrl = new URL(location, finalUrl);
+      if (!safeHttpsUrl(nextUrl.href, true) || !hostAllowed(nextUrl, hosts)) return text("资源站跳转到了未授权域名，已阻止", 403);
+      if (upstream.status === 303 || ([301,302].includes(upstream.status) && method === "POST")) {
+        method = "GET";
+        upstreamHeaders.delete("content-type");
+      }
+      try { await upstream.body?.cancel(); } catch {}
+      finalUrl = nextUrl;
     }
   } catch (error) {
     console.warn("Source site proxy failed:", slug || "steam", error?.message || error);
@@ -416,14 +493,6 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
   }
   if (!upstream) return text("上游网站没有返回响应", 502);
   const status = upstream.status;
-  const location = upstream.headers.get("location");
-  if ([301,302,303,307,308].includes(status) && location) {
-    try {
-      const redirectTarget = new URL(location, finalUrl);
-      if (!hostAllowed(redirectTarget, hosts)) return text("资源站跳转到了未授权域名，已阻止", 403);
-      return new Response(null, { status, headers: { Location: proxyRouteFor(steam ? "steam" : slug, redirectTarget.href), "Cache-Control": "no-store" } });
-    } catch { return text("资源站重定向地址无效", 502); }
-  }
   const contentType = upstream.headers.get("content-type") || "application/octet-stream";
   if (request.method === "HEAD") {
     const headers = new Headers();
@@ -443,15 +512,12 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
     return new Response(rewrittenCss, { status, headers: { "content-type": contentType, "cache-control": "no-store", "x-content-type-options": "nosniff" } });
   }
   if (/^(?:text\/html|application\/xhtml\+xml)/i.test(contentType) && status >= 200 && status < 300) {
-    const proxyScript = "<script>(function(){const hosts=" + JSON.stringify(hosts) + ";const base=" + JSON.stringify(finalUrl.href) + ";const slug=" + JSON.stringify(steam ? "steam" : slug) + ";const allowed=u=>{try{const x=new URL(u,base);return hosts.some(h=>x.hostname===h||x.hostname.endsWith('.'+h))}catch{return false}};const route=u=>'/api/'+(slug==='steam'?'steam/page?url=':'source-proxy/'+encodeURIComponent(slug)+'?url=')+encodeURIComponent(new URL(u,base).href);const f=window.fetch;window.fetch=function(input,init){try{const u=typeof input==='string'?input:input.url;if(allowed(u)){const method=(init&&init.method)||(input&&input.method)||'GET';if(/^(GET|HEAD)$/i.test(method))const mapped=route(u);return f.call(this,typeof input==='string'?mapped:new Request(mapped,input),init)}}catch(e){}return f.call(this,input,init)};const xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(method,url){try{if(/^(GET|HEAD)$/i.test(method)&&allowed(url))url=route(url)}catch(e){}return xo.apply(this,[method,url,...Array.prototype.slice.call(arguments,2)])};})();</script>";
+    const proxyScript = "<script>(function(){const hosts=" + JSON.stringify(hosts) + ";const base=" + JSON.stringify(finalUrl.href) + ";const slug=" + JSON.stringify(steam ? "steam" : slug) + ";const allowed=u=>{try{const x=new URL(u,base);return hosts.some(h=>x.hostname===h||x.hostname.endsWith('.'+h))}catch{return false}};const route=u=>'/api/'+(slug==='steam'?'steam/page?url=':'source-proxy/'+encodeURIComponent(slug)+'?url=')+encodeURIComponent(new URL(u,base).href);const f=window.fetch;window.fetch=function(input,init){try{const u=typeof input==='string'?input:input.url;if(allowed(u)){const mapped=route(u);return f.call(this,typeof input==='string'?mapped:new Request(mapped,input),init)}}catch(e){}return f.call(this,input,init)};const xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(method,url){try{if(allowed(url))url=route(url)}catch(e){}return xo.apply(this,[method,url,...Array.prototype.slice.call(arguments,2)])};const NativeWS=window.WebSocket;window.WebSocket=function(url,protocols){try{const u=new URL(url,base);if((u.protocol==='ws:'||u.protocol==='wss:')&&allowed(u.href)){const target=u.href.replace(/^ws:/,'http:').replace(/^wss:/,'https:');const p=new URL(route(target),location.href);p.protocol=location.protocol==='https:'?'wss:':'ws:';url=p.href}}catch(e){}return protocols===undefined?new NativeWS(url):new NativeWS(url,protocols)};window.WebSocket.prototype=NativeWS.prototype;for(const k of ['CONNECTING','OPEN','CLOSING','CLOSED'])window.WebSocket[k]=NativeWS[k]})();</script>";
     const rewriter = new HTMLRewriter().on("*", {
       element(element) {
         for (const attr of ["href","src","action","poster","data-src","data-original","data-lazy-src"]) {
           const value = element.getAttribute(attr);
-          if (value) {
-            if (attr === "action" && element.tagName === "FORM" && (element.getAttribute("method") || "get").toLowerCase() !== "get") continue;
-            element.setAttribute(attr, rewriteProxyUrl(value, finalUrl.href, steam ? "steam" : slug, hosts));
-          }
+          if (value) element.setAttribute(attr, rewriteProxyUrl(value, finalUrl.href, steam ? "steam" : slug, hosts));
         }
         for (const attr of ["srcset","data-srcset"]) {
           const value = element.getAttribute(attr);
@@ -472,7 +538,6 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
   headers.set("x-content-type-options", "nosniff");
   return new Response(upstream.body, { status, headers });
 }
-
 async function steamImageProxy(request, ctx) {
   const raw = new URL(request.url).searchParams.get("url") || "";
   if (!raw || raw.length > 2048) return text("Steam 图片地址无效", 400);
@@ -1555,7 +1620,7 @@ export default {
       }
       if (url.pathname === "/api/steam/search" && request.method === "GET") return steamStoreSearch(request, env, ctx);
       if (url.pathname === "/api/steam/page" && ["GET","HEAD"].includes(request.method)) return sourceSiteProxy(request, env, "steam", true);
-      if (url.pathname.startsWith("/api/source-proxy/") && ["GET","HEAD"].includes(request.method)) return sourceSiteProxy(request, env, decodeURIComponent(url.pathname.split("/").pop()), false);
+      if (url.pathname.startsWith("/api/source-proxy/") && ["GET","HEAD","POST","PUT","PATCH","DELETE"].includes(request.method)) return sourceSiteProxy(request, env, decodeURIComponent(url.pathname.split("/").pop()), false);
       if (url.pathname === "/api/steam/image" && request.method === "GET") return steamImageProxy(request, ctx);
       if (url.pathname === "/api/search" && request.method === "GET") {
         try { return await searchGames(request, env, ctx); }
