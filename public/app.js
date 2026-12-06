@@ -6,7 +6,7 @@
   const apiStatus = $("api-status");
   const playDialog = $("play-dialog"), playFrame = $("play-frame");
   const popularTags = ["动作", "RPG", "射击", "冒险", "模拟", "经营", "休闲", "怀旧", "在线小游戏", "开放世界"];
-  let page = 1, total = 0, activeTag = "", debounceTimer = null, sourceCatalog = [], liveRefreshScheduled = false;
+  let page = 1, total = 0, activeTag = "", debounceTimer = null, sourceCatalog = [], activeSearchController = null, searchRequestId = 0;
 
   function escapeHtml(value) {
     return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -21,7 +21,7 @@
   function typeLabel(type) { return type === "online" ? "在线游玩" : type === "mobile" ? "手机游戏" : type === "retro" ? "怀旧游戏" : "PC 游戏"; }
   function cardHtml(game) {
     const cover = game.cover
-      ? `<img loading="lazy" src="${escapeHtml(game.cover)}" alt="${escapeHtml(game.title)}" onerror="this.remove();this.parentElement.querySelector('.cover-fallback').hidden=false">`
+      ? `<img loading="lazy" decoding="async" fetchpriority="low" src="${escapeHtml(game.cover)}" alt="${escapeHtml(game.title)}" onerror="this.remove();this.parentElement.querySelector('.cover-fallback').hidden=false">`
       : "";
     const sourceLinks = (game.source_links || []).filter((source) => /^https:\/\//i.test(source.url || ""));
     const sources = sourceLinks.length
@@ -58,17 +58,22 @@
     const params = new URLSearchParams({ q: query, page: String(page), limit: "24" });
     if (typeSelect.value !== "all") params.set("type", typeSelect.value);
     if (activeTag) params.set("tag", activeTag);
+    if (activeSearchController) activeSearchController.abort();
+    const controller = new AbortController();
+    activeSearchController = controller;
+    const requestId = ++searchRequestId;
     grid.innerHTML = '<div class="state-card">正在搜索数据库…</div>';
     try {
-      const response = await fetch(`/api/search?${params}`, { headers: { Accept: "application/json" } });
+      const response = await fetch(`/api/search?${params}`, { headers: { Accept: "application/json" }, signal: controller.signal });
       const data = await response.json();
+      if (requestId !== searchRequestId) return;
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
       total = Number(data.total || 0);
       resultCount.textContent = `${total} 款游戏`;
       resultsTitle.textContent = query ? `“${query}”的搜索结果` : activeTag ? `标签：${activeTag}` : "精选游戏";
       resultDescription.textContent = "覆盖已接入的免费游戏资源站；Steam 商店保持独立，不混入此处的免费资源搜索结果。";
       apiStatus.textContent = "搜索数据库已连接";
-      if (data.items.length) {
+      if (Array.isArray(data.items) && data.items.length) {
         grid.innerHTML = data.items.map(cardHtml).join("");
       } else {
         const sourceSearchLinks = sourceCatalog.map((source) => {
@@ -83,19 +88,10 @@
       const pages = Math.max(1, Math.ceil(total / Number(data.limit || 24)));
       pagination.hidden = pages <= 1;
       $("page-label").textContent = `第 ${page} / ${pages} 页`;
-      if (!liveRefreshScheduled) {
-        liveRefreshScheduled = true;
-        window.setTimeout(() => loadResults(), 30000);
-      }
       $("prev-page").disabled = page <= 1;
       $("next-page").disabled = page >= pages;
-      grid.querySelectorAll("[data-tag]").forEach((button) => button.addEventListener("click", () => {
-        activeTag = button.dataset.tag; page = 1; renderTags(); loadResults();
-      }));
-      grid.querySelectorAll("[data-embed]").forEach((button) => button.addEventListener("click", () => {
-        playFrame.src = button.dataset.embed; $("play-title").textContent = button.dataset.title || "在线游玩"; playDialog.showModal();
-      }));
     } catch (error) {
+      if (error.name === "AbortError" || requestId !== searchRequestId) return;
       apiStatus.textContent = "数据库连接失败";
       grid.innerHTML = `<div class="state-card">搜索失败：${escapeHtml(error.message)}<br>请确认 D1 已创建、绑定并执行数据库初始化。</div>`;
       resultCount.textContent = "暂不可用";
@@ -103,7 +99,13 @@
     }
   }
   form.addEventListener("submit", (event) => { event.preventDefault(); page = 1; loadResults(); });
-  input.addEventListener("input", () => { if (steamStoreLink) steamStoreLink.href = "/steam.html?q=" + encodeURIComponent(input.value.trim()); clearTimeout(debounceTimer); debounceTimer = setTimeout(() => { page = 1; loadResults(); }, 250); });
+  input.addEventListener("input", () => {
+    if (steamStoreLink) steamStoreLink.href = "/steam.html?q=" + encodeURIComponent(input.value.trim());
+    clearTimeout(debounceTimer);
+    if (activeSearchController) activeSearchController.abort();
+    searchRequestId++;
+    debounceTimer = setTimeout(() => { page = 1; loadResults(); }, 220);
+  });
   typeSelect.addEventListener("change", () => { page = 1; loadResults(); });
   async function loadSources() {
     try {
@@ -119,9 +121,26 @@
   }
   $("prev-page").addEventListener("click", () => { if (page > 1) { page--; loadResults(); window.scrollTo({ top: 420, behavior: "smooth" }); } });
   $("next-page").addEventListener("click", () => { page++; loadResults(); window.scrollTo({ top: 420, behavior: "smooth" }); });
+  grid.addEventListener("click", (event) => {
+    const tagButton = event.target.closest("[data-tag]");
+    if (tagButton) {
+      activeTag = tagButton.dataset.tag;
+      page = 1;
+      renderTags();
+      loadResults();
+      return;
+    }
+    const embedButton = event.target.closest("[data-embed]");
+    if (embedButton) {
+      playFrame.src = embedButton.dataset.embed;
+      $("play-title").textContent = embedButton.dataset.title || "在线游玩";
+      playDialog.showModal();
+    }
+  });
   $("close-play").addEventListener("click", () => { playDialog.close(); playFrame.src = "about:blank"; });
   playDialog.addEventListener("close", () => { playFrame.src = "about:blank"; });
   renderTags();
-  // Search results no longer wait for the independent source directory request.
-  Promise.allSettled([loadSources(), loadResults()]);
+  // Start independent requests without making first results wait for the source directory.
+  loadSources();
+  loadResults();
 })();
