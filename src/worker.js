@@ -249,14 +249,14 @@ async function getGame(slug, env) {
   return json({ ...row, platforms, description, cover_url: coverUrl, cover: row.cover_url ? `/api/image/${row.id}` : coverUrl, tags: row.tags ? row.tags.split("|").filter(Boolean) : [], sources: sourceRows.results || [], downloads: downloadRows.results || [] });
 }
 
-async function fetchAllowlisted(url, hosts, headers, maxRedirects = 4) {
+async function fetchAllowlisted(url, hosts, headers, maxRedirects = 4, method = "GET") {
   let current = new URL(url);
   for (let hop = 0; hop <= maxRedirects; hop++) {
     if (!safeHttpsUrl(current.href) || !hostAllowed(current, hosts)) throw new Error("源站地址不在授权主机白名单中");
     let response = null;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        response = await fetch(current.href, { method: "GET", headers, redirect: "manual" });
+        response = await fetch(current.href, { method, headers, redirect: "manual" });
       } catch (error) {
         if (attempt === 2) throw error;
         await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
@@ -334,7 +334,7 @@ async function downloadProxy(request, id, env) {
   }
   try {
     // 保持 response.body 为 ReadableStream；绝不调用 arrayBuffer()/blob()，避免把大文件整体载入内存。
-    const upstream = await fetchAllowlisted(target.href, hosts, headers, 4);
+    const upstream = await fetchAllowlisted(target.href, hosts, headers, 4, request.method);
     if (![200, 206, 416].includes(upstream.status)) return json({ error: `下载源返回 HTTP ${upstream.status}` }, 502);
     const out = new Headers({
       "content-type": (row.mime_type && row.mime_type !== "application/octet-stream") ? row.mime_type : (upstream.headers.get("content-type") || "application/octet-stream"),
@@ -343,7 +343,7 @@ async function downloadProxy(request, id, env) {
       "x-content-type-options": "nosniff",
       "accept-ranges": upstream.headers.get("accept-ranges") || "bytes",
     });
-    for (const header of ["content-range", "etag", "last-modified"]) {
+    for (const header of ["content-length", "content-range", "etag", "last-modified"]) {
       const value = upstream.headers.get(header);
       if (value) out.set(header, value);
     }
@@ -1647,7 +1647,7 @@ export default {
       }
       if (url.pathname.startsWith("/api/game/") && request.method === "GET") { await ensureCatalogSeed(request, env); return getGame(decodeURIComponent(url.pathname.split("/").pop()), env); }
       if (url.pathname.startsWith("/api/image/") && request.method === "GET") return imageProxy(Number(url.pathname.split("/").pop()), env, ctx);
-      if (url.pathname.startsWith("/api/download/") && request.method === "GET") return downloadProxy(request, Number(url.pathname.split("/").pop()), env);
+      if (url.pathname.startsWith("/api/download/") && ["GET","HEAD"].includes(request.method)) return downloadProxy(request, Number(url.pathname.split("/").pop()), env);
       if (url.pathname === "/api/admin/import" && request.method === "POST") return adminImport(request, env);
       if (url.pathname === "/api/admin/collect" && request.method === "POST") return adminCollect(request, env);
       return json({ error: "API 路由不存在" }, 404);
