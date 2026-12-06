@@ -369,15 +369,20 @@ const STARTER_GAMES = [
   { title:"城市：天际线", title_en:"Cities: Skylines", description:"以城市规划、道路交通和公共服务为核心的城市建造模拟游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/255710/header.jpg", cover_source_slug:"byrut", category:"模拟经营", game_type:"pc", tags:["模拟","经营","建造","城市"], sources:[{slug:"steam",source_url:"https://store.steampowered.com/app/255710/"}] }
 ];
 
-let catalogInitialized = false;
+let catalogInitialization = null;
 async function ensureCatalogSeed(request, env) {
-  if (catalogInitialized) return;
-  const response = await env.ASSETS.fetch(new Request(new URL("/source-config.json", request.url)));
-  if (!response.ok) throw new Error("来源配置文件不可用，无法初始化游戏目录");
-  const config = await response.json();
-  for (const source of (Array.isArray(config.sources) ? config.sources : [])) await upsertSource(env, source);
-  await importGames(env, STARTER_GAMES);
-  catalogInitialized = true;
+  if (catalogInitialization) return catalogInitialization;
+  catalogInitialization = (async () => {
+    // 首次访问自动建表，避免必须先进入后台手动初始化。
+    await ensureDatabaseSchema(request, env);
+    const response = await env.ASSETS.fetch(new Request(new URL("/source-config.json", request.url)));
+    if (!response.ok) throw new Error("来源配置文件不可用，无法初始化游戏目录");
+    const config = await response.json();
+    for (const source of (Array.isArray(config.sources) ? config.sources : [])) await upsertSource(env, source);
+    await importGames(env, STARTER_GAMES);
+  })();
+  try { await catalogInitialization; }
+  catch (error) { catalogInitialization = null; throw error; }
 }
 
 async function adminCollect(request, env) {
@@ -696,10 +701,11 @@ export default {
     if (url.pathname === "/api/health") return json({ ok: true, database: Boolean(env.DB), version: "3.0.0" });
     if (url.pathname === "/api/search" && request.method === "GET") return searchGames(request, env);
     if (url.pathname === "/api/sources" && request.method === "GET") {
+      await ensureCatalogSeed(request, env);
       const rows = await env.DB.prepare("SELECT slug,name,homepage,kind,enabled FROM sources ORDER BY kind,name").all();
       return json({ items: rows.results || [] });
     }
-    if (url.pathname.startsWith("/api/game/") && request.method === "GET") return getGame(decodeURIComponent(url.pathname.split("/").pop()), env);
+    if (url.pathname.startsWith("/api/game/") && request.method === "GET") { await ensureCatalogSeed(request, env); return getGame(decodeURIComponent(url.pathname.split("/").pop()), env); }
     if (url.pathname.startsWith("/api/image/") && request.method === "GET") return imageProxy(Number(url.pathname.split("/").pop()), env, ctx);
     if (url.pathname.startsWith("/api/download/") && request.method === "GET") return downloadProxy(request, Number(url.pathname.split("/").pop()), env);
     if (url.pathname === "/api/admin/import" && request.method === "POST") return adminImport(request, env);
