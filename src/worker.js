@@ -568,8 +568,10 @@ async function importGames(env, items) {
     const titleEn = cleanString(item.title_en, 200);
     const slug = cleanString(item.slug, 80) || stableSlug(title, titleEn);
     const type = item.game_type === "mobile" ? "pc" : (ALLOWED_GAME_TYPES.has(item.game_type) ? item.game_type : "pc");
-    const coverUrl = item.cover_url ? safeHttpsUrl(item.cover_url) : null;
+    const rawCoverUrl = item.cover_url ? safeHttpsUrl(item.cover_url) : null;
     const coverSourceSlug = cleanString(item.cover_source_slug || item.source_slug, 50).toLowerCase() || null;
+    const coverSource = coverSourceSlug ? await getSource(env, coverSourceSlug) : null;
+    const coverUrl = rawCoverUrl && hostAllowed(rawCoverUrl, parseJsonArray(coverSource?.image_hosts_json)) ? rawCoverUrl : null;
     await env.DB.prepare(`INSERT INTO games (slug,title,title_en,description,cover_url,cover_source_slug,category,game_type,play_url,embed_allowed,status,updated_at)
       VALUES (?,?,?,?,?,?,?,?,?,?, 'published',CURRENT_TIMESTAMP)
       ON CONFLICT(slug) DO UPDATE SET title=CASE WHEN excluded.title!='' THEN excluded.title ELSE games.title END,title_en=COALESCE(NULLIF(excluded.title_en,''),games.title_en),description=COALESCE(NULLIF(excluded.description,''),games.description),cover_url=COALESCE(excluded.cover_url,games.cover_url),
