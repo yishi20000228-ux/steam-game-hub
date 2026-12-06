@@ -670,7 +670,8 @@ async function collectFeeds(env) {
     try {
       let items = [];
       if (source.feed_format === "html") {
-        let pageUrl = feedUrl.href;
+        const crawlState = await env.DB.prepare("SELECT next_page_url FROM source_crawl_state WHERE source_slug=?").bind(source.slug).first();
+        let pageUrl = crawlState?.next_page_url || feedUrl.href;
         const visitedPages = new Set();
         for (let pageIndex = 0; pageIndex < 3 && pageUrl && !visitedPages.has(pageUrl); pageIndex++) {
           visitedPages.add(pageUrl);
@@ -687,6 +688,9 @@ async function collectFeeds(env) {
           pageUrl = await findNextCatalogPage(body, source, pageUrl);
           if (items.length >= 100) break;
         }
+        const nextCursor = pageUrl || feedUrl.href;
+        await env.DB.prepare(`INSERT INTO source_crawl_state(source_slug,next_page_url,updated_at) VALUES (?,?,CURRENT_TIMESTAMP)
+          ON CONFLICT(source_slug) DO UPDATE SET next_page_url=excluded.next_page_url,updated_at=CURRENT_TIMESTAMP`).bind(source.slug, nextCursor).run();
       } else {
         const response = await fetchAllowlisted(feedUrl.href, feedHosts, { Accept: "text/html,application/xhtml+xml,application/json,application/rss+xml,application/xml,text/xml;q=0.9" });
         if (!response.ok) continue;
