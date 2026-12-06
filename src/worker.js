@@ -881,10 +881,12 @@ async function collectFeeds(env) {
               embed_allowed: false, downloads: [] })));
             const nextPage = await findNextCatalogPage(body, source, pageUrl);
             pageUrl = nextPage || catalogUrl;
-            if (items.length >= 500) break;
+            const sourceBatchLimit = source.slug === "xkkgame" ? 360 : 100;
+            if (items.length >= sourceBatchLimit) break;
           }
           cursors[catalogUrl] = pageUrl || catalogUrl;
-          if (items.length >= 500) break;
+          const sourceBatchLimit = source.slug === "xkkgame" ? 360 : 100;
+          if (items.length >= sourceBatchLimit) break;
         }
         await env.DB.prepare(`INSERT INTO source_crawl_state(source_slug,next_page_url,updated_at) VALUES (?,?,CURRENT_TIMESTAMP)
           ON CONFLICT(source_slug) DO UPDATE SET next_page_url=excluded.next_page_url,updated_at=CURRENT_TIMESTAMP`)
@@ -914,13 +916,14 @@ async function collectFeeds(env) {
         sourceResults.push({ slug: source.slug, sitemap_discovered: sitemapBatch.discovered, sitemap_next_index: sitemapBatch.nextIndex });
       }
       const seenItemUrls = new Set();
+      const sourceImportLimit = source.slug === "xkkgame" ? 360 : 100;
       items = items.filter((item) => {
         const url = item.source_url || item.url || "";
         if (!url || seenItemUrls.has(url)) return false;
         seenItemUrls.add(url);
         return true;
-      }).slice(0, 100);
-      const normalized = items.slice(0, 100).map((item) => ({ ...item, source_slug: item.source_slug || source.slug,
+      }).slice(0, sourceImportLimit);
+      const normalized = items.slice(0, sourceImportLimit).map((item) => ({ ...item, source_slug: item.source_slug || source.slug,
         sources: item.sources || [{ slug: source.slug, source_url: item.source_url || item.url || source.homepage }] }));
       const result = await importGames(env, normalized);
       collected += result.imported;
