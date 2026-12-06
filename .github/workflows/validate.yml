@@ -24,5 +24,14 @@ jobs:
           node --check public/game.js
           node --check public/steam.js
           node --check public/admin.js
+      - name: Check EdgeOne adapter and build script
+        run: |
+          node --check 'cloud-functions/api/[[default]].js'
+          node --check scripts/build-edgeone.mjs
+          node -e "JSON.parse(require('fs').readFileSync('edgeone.json', 'utf8')); JSON.parse(require('fs').readFileSync('package.json', 'utf8'))"
+          node scripts/build-edgeone.mjs
+          test -f dist/index.html
+          test -f dist/steam.html
+          test -f 'dist/cloud-functions/api/[[default]].js'
       - name: Validate source configuration
         run: node -e "JSON.parse(require('fs').readFileSync('public/source-config.json', 'utf8'))"
