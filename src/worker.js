@@ -1217,6 +1217,15 @@ async function adminCollect(request, env) {
 
 async function ensureDatabaseSchema(request, env) {
   if (!env.ASSETS || !env.DB?.exec) throw new Error("数据库初始化能力不可用：请检查 DB 和 ASSETS 绑定");
+  // Once the versioned migration is complete, normal API requests must stay read-only.
+  // The old path replayed CREATE TABLE/INDEX and INSERT OR IGNORE on every cold isolate,
+  // exhausting D1 free-tier row-write quota even for ordinary searches.
+  try {
+    const migration = await env.DB.prepare("SELECT indexes_version FROM catalog_seed_state WHERE id=1").first();
+    if (migration?.indexes_version === "search-v2-instructions") return;
+  } catch {
+    // First-time or legacy database: continue through the one-time schema migration below.
+  }
   // Fast path: existing databases already have the runtime columns and core tables.
   // Avoid replaying every CREATE/INSERT statement from schema.sql on each cold Worker isolate.
   let schemaReady = false;
