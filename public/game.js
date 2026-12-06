@@ -103,7 +103,7 @@
       const fallbackPlayContent = canPlayHere && game.play_url
         ? `<article class="source-route-card"><div class="source-route-mark">▶</div><div class="source-route-copy"><strong>本站内置游戏</strong><span>${esc(hostOf(game.play_url))}</span><small>已允许在本站内嵌运行</small></div><div class="source-route-actions"><button type="button" class="route-action primary" data-frame-url="${esc(game.play_url)}" data-frame-title="${esc(game.title)}" data-frame-mode="play">在本站游玩</button></div></article>`
         : empty("这款游戏暂时没有可在本站内尝试的入口，因此不会提供外部跳转。");
-      const sourceChips = sources.filter(source => !["online", "retro"].includes(source.kind) || (canPlayHere && inlinePlaySourceSlugs.has(source.slug))).map(source => `<button type="button" data-frame-url="${esc(source.source_url)}" data-frame-title="${esc(source.name)} · ${esc(game.title)}" data-frame-mode="source"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span></button>`).join("");
+      const sourceChips = isOnline ? "" : sources.filter(source => !["online", "retro"].includes(source.kind)).map(source => `<button type="button" data-frame-url="${esc(source.source_url)}" data-frame-title="${esc(source.name)} · ${esc(game.title)}" data-frame-mode="source"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span></button>`).join("");
 
       root.innerHTML = `
         <section class="detail-hero">
