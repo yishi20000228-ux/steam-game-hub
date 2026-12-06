@@ -266,3 +266,13 @@ IGDB 凭据来自 Twitch Developer Console；SteamGridDB Key 可在 SteamGridDB 
 
 诊断接口：`GET /api/metadata/status`，返回简介、封面、标签缺失数量及补全队列状态。新表 `game_metadata_state` 会随 Worker 的数据库初始化自动创建。
 
+
+
+## Per-source enhanced proxy
+
+- `/api/source-proxy/:slug?url=...` only allows the source's feed_hosts, image_hosts, download_hosts, and explicitly configured proxy_hosts; every redirect is checked again.
+- Supports GET/HEAD/POST/PUT/PATCH/DELETE, request bodies and Content-Type. HTML forms, Fetch and XHR are rewritten to the same-origin proxy.
+- Supports WebSocket handshakes and bidirectional message forwarding for allowlisted hosts.
+- Binary responses stream directly and preserve Range, If-Range, 206, Content-Range, Content-Length, ETag and Last-Modified. Download ranges are not cached.
+- Add explicit third-party API, WebSocket or CDN domains to proxy_hosts in public/source-config.json for each source. Do not use wildcards or add unknown hosts.
+- Upstream anti-bot, login, CAPTCHA, WebRTC, anti-cheat and network restrictions can still prevent a game from working; proxy support is not a universal guarantee.
