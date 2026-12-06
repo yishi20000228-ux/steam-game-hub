@@ -2,24 +2,124 @@
   const root = document.getElementById("detail");
   const slug = new URLSearchParams(location.search).get("slug");
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  const prettyType = (v) => ({pc:"PC 游戏",mobile:"手机游戏",online:"在线游玩",retro:"怀旧游戏"}[v] || v || "游戏");
-  if (!slug) { root.innerHTML = '<div class="state-card">缺少游戏标识。</div>'; return; }
-  fetch(`/api/game/${encodeURIComponent(slug)}`).then(async r => { const d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); return d; }).then(g => {
-    const sources = g.sources || [];
-    const playSources = sources.filter(s => ["online","retro"].includes(s.kind));
-    const downloadSources = sources.filter(s => !["online","retro"].includes(s.kind));
-    const authorizedDownloads = (g.downloads || []).map(d =>
-      `<a class="detail-route authorized" href="/api/download/${Number(d.id)}"><span><b>${esc(d.source_name)}</b><small>${esc(d.file_name)} · 已授权文件</small></span><strong>下载 ↓</strong></a>`).join("");
-    const downloadRoutes = downloadSources.map(s =>
-      `<div class="detail-route-group"><a class="detail-route" href="/api/source-proxy/${encodeURIComponent(s.slug)}?url=${encodeURIComponent(s.source_url)}"><span><b>${esc(s.name)}</b><small>本站代理访问（实验性）</small></span><strong>代理打开 ↗</strong></a><a class="detail-route" href="${esc(s.source_url)}" target="_blank" rel="noopener noreferrer"><span><b>${esc(s.name)}</b><small>原站直连 / 下载页面</small></span><strong>原站 ↗</strong></a></div>`).join("");
-    const playRoutes = playSources.map(s =>
-      `<div class="detail-route-group"><a class="detail-route play" href="/api/source-proxy/${encodeURIComponent(s.slug)}?url=${encodeURIComponent(s.source_url)}"><span><b>${esc(s.name)}</b><small>本站代理访问（实验性）</small></span><strong>代理游玩 ↗</strong></a><a class="detail-route" href="${esc(s.source_url)}" target="_blank" rel="noopener noreferrer"><span><b>${esc(s.name)}</b><small>原站直连游玩入口</small></span><strong>原站 ↗</strong></a></div>`).join("");
-    const playFallback = !playRoutes && g.play_url ? `<a class="detail-route play" href="${esc(g.play_url)}" target="_blank" rel="noopener noreferrer"><span><b>在线游玩</b><small>游戏官方游玩入口</small></span><strong>开始游玩 ▶</strong></a>` : "";
-    const tags = (g.tags || []).map(t => `<span class="detail-tag">${esc(t)}</span>`).join("");
-    const cover = g.cover ? `<img src="${esc(g.cover)}" alt="${esc(g.title)}" loading="eager" decoding="async" fetchpriority="high">` : '<div class="detail-cover-fallback">GAME</div>';
-    const info = `<section class="detail-main"><div class="detail-cover">${cover}</div><div class="detail-copy"><div class="detail-kicker">GAME INFORMATION</div><h2>${esc(g.title)}</h2>${g.title_en ? `<p class="detail-en">${esc(g.title_en)}</p>` : ""}<p class="detail-description">${esc(g.description || "该游戏的详细介绍正在补充中。可从右侧资源站入口查看原站完整介绍。")}</p><div class="detail-meta"><span>${esc(prettyType(g.game_type))}</span><span>${esc(g.category || "未分类")}</span><span>${sources.length} 个资源站入口</span></div><div class="detail-tags">${tags}</div></div></section>`;
-    const routes = `<aside class="detail-sidebar"><section class="route-panel"><h3>下载路线 <small>${downloadSources.length + (g.downloads || []).length}</small></h3>${authorizedDownloads}${downloadRoutes || (!authorizedDownloads ? '<p class="route-empty">暂未采集到可用的下载页面</p>' : "")}</section><section class="route-panel"><h3>在线游玩 <small>${playSources.length || (g.play_url ? 1 : 0)}</small></h3>${playRoutes || playFallback || '<p class="route-empty">这款游戏暂无在线游玩入口</p>'}</section></aside>`;
-    const allSources = sources.map(s => `<a href="${esc(s.source_url)}" target="_blank" rel="noopener noreferrer">${esc(s.name)} ↗</a>`).join("");
-    root.innerHTML = `<div class="steam-detail">${info}${routes}</div><section class="detail-source-list"><h3>收录来源</h3><div>${allSources || '<span>暂无其他来源</span>'}</div></section>`;
-  }).catch(err => { root.innerHTML = `<div class="state-card">加载失败：${esc(err.message)}</div>`; });
+  const typeNames = { pc: "PC 游戏", mobile: "手机游戏", online: "在线游玩", retro: "怀旧游戏" };
+  const hostOf = (value) => { try { return new URL(value).hostname.replace(/^www\./i, ""); } catch { return "资源站"; } };
+  const proxyHref = (source) => "/api/source-proxy/" + encodeURIComponent(source.slug) + "?url=" + encodeURIComponent(source.source_url);
+  const mark = (name) => esc(String(name || "G").trim().slice(0, 2).toUpperCase());
+  const routeCard = (source, mode) => {
+    const isPlay = mode === "play";
+    const sourceUrl = esc(source.source_url);
+    return `<article class="source-route-card">
+      <div class="source-route-mark">${mark(source.name)}</div>
+      <div class="source-route-copy"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span><small>${isPlay ? "在线游戏入口" : "原站详情 / 资源页面"}</small></div>
+      <div class="source-route-actions">
+        <a class="route-action primary" href="${sourceUrl}" target="_blank" rel="noopener noreferrer">${isPlay ? "开始游玩 ↗" : "原站打开 ↗"}</a>
+        <a class="route-action secondary" href="${esc(proxyHref(source))}" target="_blank" rel="noopener noreferrer">本站中转</a>
+      </div>
+    </article>`;
+  };
+  const authorizedCard = (download) => `<article class="source-route-card authorized-card">
+    <div class="source-route-mark verified-mark">✓</div>
+    <div class="source-route-copy"><strong>${esc(download.source_name)}</strong><span>${esc(download.file_name)}</span><small>已授权文件入口</small></div>
+    <div class="source-route-actions"><a class="route-action primary" href="/api/download/${Number(download.id)}">下载文件 ↓</a></div>
+  </article>`;
+  const empty = (message) => `<div class="route-empty-state">${esc(message)}</div>`;
+
+  if (!slug) {
+    root.innerHTML = '<div class="detail-error">缺少游戏标识。<a href="/">返回游戏库</a></div>';
+    return;
+  }
+
+  fetch(`/api/game/${encodeURIComponent(slug)}`, { headers: { Accept: "application/json" } })
+    .then(async (response) => {
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      return data;
+    })
+    .then((game) => {
+      const sources = Array.isArray(game.sources) ? game.sources : [];
+      const playSources = sources.filter(source => ["online", "retro"].includes(source.kind));
+      const downloadSources = sources.filter(source => !["online", "retro"].includes(source.kind));
+      const authorized = Array.isArray(game.downloads) ? game.downloads : [];
+      const isOnline = ["online", "retro"].includes(game.game_type) || playSources.length > 0;
+      const routesCount = sources.length + authorized.length;
+      const cover = game.cover
+        ? `<img class="detail-poster-image" src="${esc(game.cover)}" alt="${esc(game.title)}" fetchpriority="high" decoding="async">`
+        : `<div class="detail-poster-fallback"><span>${esc(game.title)}</span></div>`;
+      const tags = (game.tags || []).map(tag => `<a class="detail-tag" href="/?tag=${encodeURIComponent(tag)}">${esc(tag)}</a>`).join("");
+      const platforms = Array.isArray(game.platforms) ? game.platforms : [];
+      const platformLabels = platforms.map(p => ({pc:"PC",mobile:"手机",browser:"浏览器",retro:"怀旧平台",console:"主机"}[p] || p));
+      if (!platformLabels.length) platformLabels.push(typeNames[game.game_type] || "游戏");
+      const facts = [
+        typeNames[game.game_type] || "游戏",
+        game.category || "未分类",
+        ...platformLabels,
+        `${routesCount} 条来源路线`
+      ].filter(Boolean);
+      const primarySource = isOnline ? (playSources[0] || sources[0]) : (authorized.length ? null : (downloadSources[0] || sources[0]));
+      const heroAction = primarySource
+        ? `<a class="detail-hero-cta" href="${esc(primarySource.source_url)}" target="_blank" rel="noopener noreferrer">${isOnline ? "立即开始游玩 ↗" : "前往资源站 ↗"}</a>`
+        : (authorized[0]
+          ? `<a class="detail-hero-cta" href="/api/download/${Number(authorized[0].id)}">下载游戏 ↓</a>`
+          : '<a class="detail-hero-cta muted" href="#routes">查看可用路线</a>');
+      const description = game.description
+        ? `<p>${esc(game.description)}</p>`
+        : '<p class="description-missing">资源站暂未提供可用的文字介绍。可以通过下方原站详情入口查看完整介绍、版本说明和资源信息。</p>';
+      const downloadContent = [
+        ...authorized.map(authorizedCard),
+        ...downloadSources.map(source => routeCard(source, "download"))
+      ].join("");
+      const playContent = playSources.map(source => routeCard(source, "play")).join("");
+      const sourceChips = sources.map(source => `<a href="${esc(source.source_url)}" target="_blank" rel="noopener noreferrer"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span></a>`).join("");
+
+      root.innerHTML = `
+        <section class="detail-hero">
+          <div class="detail-hero-glow"></div>
+          <div class="detail-hero-inner">
+            <div class="detail-poster">${cover}</div>
+            <div class="detail-hero-copy">
+              <div class="detail-eyebrow">GAME DATABASE <span>／</span> GAME DETAIL</div>
+              <div class="detail-title-row"><div><h1>${esc(game.title)}</h1>${game.title_en ? `<p class="detail-original-title">${esc(game.title_en)}</p>` : ""}</div></div>
+              <div class="detail-facts">${facts.map(fact => `<span>${esc(fact)}</span>`).join("")}</div>
+              <div class="detail-hero-description">${description}</div>
+              <div class="detail-hero-bottom">${heroAction}<a class="detail-secondary-cta" href="#routes">全部资源路线 ↓</a></div>
+            </div>
+          </div>
+        </section>
+
+        <nav class="detail-section-nav" aria-label="详情页导航">
+          <a href="#overview">游戏介绍</a><a href="#routes">下载 / 游玩路线</a><a href="#sources">收录来源</a>
+        </nav>
+
+        <div class="detail-content-grid">
+          <div class="detail-main-column">
+            <section id="overview" class="detail-content-panel">
+              <div class="detail-section-heading"><div><span>ABOUT THIS GAME</span><h2>游戏介绍</h2></div></div>
+              <div class="detail-long-description">${description}</div>
+              <div class="detail-tag-cloud">${tags || '<span class="detail-no-tags">暂无游戏标签</span>'}</div>
+            </section>
+            <section id="sources" class="detail-content-panel">
+              <div class="detail-section-heading"><div><span>AVAILABLE SOURCES</span><h2>收录来源</h2></div><b>${sources.length}</b></div>
+              <div class="detail-source-grid">${sourceChips || empty("还没有采集到其他资源站的详情页。")}</div>
+            </section>
+          </div>
+          <aside id="routes" class="detail-route-column">
+            <section class="detail-route-panel">
+              <div class="detail-section-heading"><div><span>DOWNLOAD OPTIONS</span><h2>下载路线</h2></div><b>${downloadSources.length + authorized.length}</b></div>
+              <p class="route-panel-intro">每条路线对应一个来源的真实详情页或已授权下载文件。</p>
+              <div class="route-card-list">${downloadContent || empty("暂未采集到可用的 PC / 手机游戏下载页面。")}</div>
+            </section>
+            <section class="detail-route-panel">
+              <div class="detail-section-heading"><div><span>PLAY ONLINE</span><h2>在线游玩</h2></div><b>${playSources.length || (game.play_url ? 1 : 0)}</b></div>
+              <p class="route-panel-intro">选择来源后打开该站对应的游戏入口。</p>
+              <div class="route-card-list">${playContent || (game.play_url ? `<article class="source-route-card"><div class="source-route-mark">▶</div><div class="source-route-copy"><strong>在线游玩</strong><span>${esc(hostOf(game.play_url))}</span><small>游戏游玩入口</small></div><div class="source-route-actions"><a class="route-action primary" href="${esc(game.play_url)}" target="_blank" rel="noopener noreferrer">开始游玩 ↗</a></div></article>` : empty("这款游戏暂时没有在线游玩入口。"))}</div>
+            </section>
+          </aside>
+        </div>
+      `;
+      document.title = `${game.title} · STEAM GAME HUB`;
+    })
+    .catch(error => {
+      root.innerHTML = `<div class="detail-error">游戏资料加载失败：${esc(error.message)}<br><a href="/">返回游戏库</a></div>`;
+    });
 })();
