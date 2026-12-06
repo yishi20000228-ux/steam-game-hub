@@ -164,7 +164,7 @@ async function searchGames(request, env, ctx) {
   const whereSql = where.join(" AND ");
   const count = await env.DB.prepare(`SELECT COUNT(*) AS total FROM games g WHERE ${whereSql}`).bind(...binds).first();
   const stmt = env.DB.prepare(`
-    SELECT g.id, g.slug, g.title, g.title_en, g.description, g.cover_url, g.category,
+    SELECT g.id, g.slug, g.title, g.title_en, substr(g.description, 1, 240) AS description, g.cover_url, g.category,
       CASE WHEN EXISTS (SELECT 1 FROM game_platforms pm WHERE pm.game_id=g.id AND pm.platform='mobile') THEN 'mobile' ELSE g.game_type END AS game_type,
       (SELECT GROUP_CONCAT(gp.platform, '|') FROM game_platforms gp WHERE gp.game_id=g.id) AS platforms,
       g.play_url, g.embed_allowed, g.updated_at,
