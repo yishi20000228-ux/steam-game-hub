@@ -451,8 +451,8 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
     if (request.method !== "GET") return text("WebSocket 连接必须使用 GET", 405);
     return proxyWebSocket(request, target, hosts);
   }
-  if (!["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"].includes(request.method)) {
-    return text("代理不支持该请求方法", 405, { Allow: "GET, HEAD, POST, PUT, PATCH, DELETE" });
+  if (!["GET", "HEAD", "POST"].includes(request.method)) {
+    return text("代理仅支持 GET、HEAD 和 POST", 405, { Allow: "GET, HEAD, POST" });
   }
 
   const upstreamHeaders = new Headers({
@@ -1624,7 +1624,7 @@ export default {
       }
       if (url.pathname === "/api/steam/search" && request.method === "GET") return steamStoreSearch(request, env, ctx);
       if (url.pathname === "/api/steam/page" && ["GET","HEAD"].includes(request.method)) return sourceSiteProxy(request, env, "steam", true);
-      if (url.pathname.startsWith("/api/source-proxy/") && ["GET","HEAD","POST","PUT","PATCH","DELETE"].includes(request.method)) { await ensureCatalogSeed(request, env); return sourceSiteProxy(request, env, decodeURIComponent(url.pathname.split("/").pop()), false); }
+      if (url.pathname.startsWith("/api/source-proxy/") && ["GET","HEAD","POST"].includes(request.method)) { await ensureCatalogSeed(request, env); return sourceSiteProxy(request, env, decodeURIComponent(url.pathname.split("/").pop()), false); }
       if (url.pathname === "/api/steam/image" && request.method === "GET") return steamImageProxy(request, ctx);
       if (url.pathname === "/api/search" && request.method === "GET") {
         try { return await searchGames(request, env, ctx); }
