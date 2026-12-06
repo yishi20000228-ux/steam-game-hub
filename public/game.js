@@ -70,7 +70,7 @@
         ...platformLabels,
         `${routesCount} 条来源路线`
       ].filter(Boolean);
-      const primarySource = isOnline ? (playSources[0] || sources[0]) : (authorized.length ? null : (downloadSources[0] || sources[0]));
+      const primarySource = isOnline ? (canPlayHere ? playSources[0] : null) : (authorized.length ? null : (downloadSources[0] || sources[0]));
       const heroAction = primarySource
         ? `<button type="button" class="detail-hero-cta" data-frame-url="${esc(primarySource.source_url)}" data-frame-title="${esc(game.title)}" data-frame-mode="${isOnline ? "play" : "source"}">${isOnline ? "在本站直接游玩" : "本站内查看资源"} ↗</button>`
         : (authorized[0]
