@@ -700,7 +700,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
   const target = proxyTargetUrl(raw, true);
   let hosts = [];
   let sourceHomepage = "";
-  if (steam) hosts = ["store.steampowered.com", "steamstatic.com"];
+  if (steam) hosts = ["steampowered.com", "steamstatic.com"];
   else {
     if (!/^[a-z0-9-]{1,60}$/.test(slug || "")) return text("资源站标识无效", 400);
     const source = await env.DB.prepare("SELECT slug,enabled,homepage,feed_hosts_json,image_hosts_json,download_hosts_json,proxy_hosts_json FROM sources WHERE slug=?").bind(slug).first();
@@ -820,7 +820,7 @@ async function steamImageProxy(request, ctx) {
   const raw = new URL(request.url).searchParams.get("url") || "";
   if (!raw || raw.length > 2048) return text("Steam 图片地址无效", 400);
   const target = safeHttpsUrl(raw);
-  const hosts = ["cdn.akamai.steamstatic.com", "cdn.cloudflare.steamstatic.com", "shared.akamai.steamstatic.com"];
+  const hosts = ["steamstatic.com"];
   if (!target || !hostAllowed(target, hosts) || !/^\/(?:steam|public|store_item_assets)\//i.test(target.pathname)) {
     return text("图片地址不在 Steam CDN 白名单中", 403);
   }
