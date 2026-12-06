@@ -84,6 +84,8 @@ async function searchGames(request, env) {
     binds.push(tag);
   }
   if (q) {
+    // LIKE 同时覆盖中文、英文、短词和部分词匹配，避免 FTS 对中文整句搜索漏结果。
+    const like = `%${q.replace(/[\\%_]/g, "\\  if (q) {
     if (Array.from(q).length >= 3) {
       where.push("g.id IN (SELECT game_id FROM games_fts WHERE games_fts MATCH ?)");
       binds.push(`"${q.replace(/"/g, '""')}"`);
@@ -92,6 +94,9 @@ async function searchGames(request, env) {
       where.push("(g.title LIKE ? ESCAPE '\\' OR g.title_en LIKE ? ESCAPE '\\' OR g.description LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id AND t.name LIKE ? ESCAPE '\\'))");
       binds.push(like, like, like, like);
     }
+  }")}%`;
+    where.push("(g.title LIKE ? ESCAPE '\\' OR g.title_en LIKE ? ESCAPE '\\' OR g.description LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id AND t.name LIKE ? ESCAPE '\\'))");
+    binds.push(like, like, like, like);
   }
   const whereSql = where.join(" AND ");
   const count = await env.DB.prepare(`SELECT COUNT(*) AS total FROM games g WHERE ${whereSql}`).bind(...binds).first();
@@ -100,6 +105,7 @@ async function searchGames(request, env) {
       g.play_url, g.embed_allowed, g.updated_at,
       (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags,
       (SELECT GROUP_CONCAT(DISTINCT s.name) FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id) AS source_names,
+      (SELECT GROUP_CONCAT(s.name || '::' || gs.source_url, '|||') FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id) AS source_links,
       (SELECT COUNT(*) FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id WHERE gs.game_id=g.id AND d.status='active' AND d.is_authorized=1) AS download_count,
       (SELECT MIN(d.id) FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id WHERE gs.game_id=g.id AND d.status='active' AND d.is_authorized=1) AS first_download_id
     FROM games g WHERE ${whereSql}
@@ -111,10 +117,33 @@ async function searchGames(request, env) {
     cover: row.cover_url ? `/api/image/${row.id}` : null,
     tags: row.tags ? row.tags.split("|").filter(Boolean) : [],
     sources: row.source_names ? row.source_names.split(",").filter(Boolean) : [],
+    source_links: row.source_links ? row.source_links.split("|||").map((entry) => { const i = entry.indexOf("::"); return i > 0 ? { name: entry.slice(0, i), url: entry.slice(i + 2) } : null; }).filter(Boolean) : [],
     first_download_id: row.first_download_id || null,
     download_count: Number(row.download_count || 0),
   }));
-  return json({ items, page, limit, total: Number(count?.total || 0), query: q, tag, type });
+  let finalItems = items;
+  let finalTotal = Number(count?.total || 0);
+  // 本地目录没有命中时，补充 Steam 商店实时检索，提供真实可打开的游戏详情页。
+  if (q && !items.length && !tag && !sourceSlug && (!type || type === "pc")) {
+    try {
+      const steamUrl = new URL("https://store.steampowered.com/api/storesearch/");
+      steamUrl.search = new URLSearchParams({ term: q, l: "schinese", cc: "cn" }).toString();
+      const steamResponse = await fetch(steamUrl, { headers: { Accept: "application/json" } });
+      if (steamResponse.ok) {
+        const steamData = await steamResponse.json();
+        finalItems = (steamData.items || []).slice(0, limit).map((game) => ({
+          id: `steam-${game.id}`, slug: `steam-${game.id}`, title: game.name, title_en: "",
+          description: "来自 Steam 商店的实时搜索结果。点击来源查看游戏详情。",
+          cover: game.tiny_image || null, category: "Steam 商店", game_type: "pc",
+          play_url: null, embed_allowed: 0, tags: [], sources: ["Steam 商店"],
+          source_links: [{ name: "Steam 商店", url: `https://store.steampowered.com/app/${Number(game.id)}/` }],
+          first_download_id: null, download_count: 0, external: true
+        }));
+        finalTotal = Number(steamData.total || finalItems.length);
+      }
+    } catch (error) { console.warn("Steam search fallback failed:", error.message); }
+  }
+  return json({ items: finalItems, page, limit, total: finalTotal, query: q, tag, type });
 }
 
 async function getGame(slug, env) {
