@@ -66,10 +66,11 @@ async function getSource(env, slug) {
 }
 
 async function scheduleLiveCollection(env, ctx) {
-  // At most one search-triggered crawl per minute across all Worker isolates.
+  // One source per invocation keeps the crawl inside the Worker background execution window.
+  // Oldest/never-crawled source is selected first, so all enabled sources rotate fairly.
   const lease = await env.DB.prepare(`
     INSERT INTO collection_control (id, locked_until, next_allowed_at)
-    VALUES (1, datetime('now', '+10 minutes'), datetime('now', '+1 minute'))
+    VALUES (1, datetime('now', '+2 minutes'), datetime('now', '+1 minute'))
     ON CONFLICT(id) DO UPDATE SET
       locked_until=excluded.locked_until,
       next_allowed_at=excluded.next_allowed_at
@@ -80,10 +81,18 @@ async function scheduleLiveCollection(env, ctx) {
   if (!lease) return false;
   ctx.waitUntil((async () => {
     try {
-      const result = await collectFeeds(env);
-      console.log("Live search-triggered collection complete", result);
+      const source = await env.DB.prepare(`
+        SELECT s.slug FROM sources s
+        LEFT JOIN source_collection_stats st ON st.source_slug=s.slug
+        WHERE s.enabled=1 AND s.feed_url IS NOT NULL AND s.feed_format IS NOT NULL
+        ORDER BY COALESCE(st.last_run_at,'1970-01-01 00:00:00') ASC, s.slug ASC
+        LIMIT 1
+      `).first();
+      if (!source?.slug) return;
+      const result = await collectFeeds(env, source.slug);
+      console.log("Rotating source collection complete", { source: source.slug, ...result });
     } catch (error) {
-      console.error("Live search-triggered collection failed:", error?.stack || error);
+      console.error("Rotating source collection failed:", error?.stack || error);
     } finally {
       await env.DB.prepare("UPDATE collection_control SET locked_until=CURRENT_TIMESTAMP WHERE id=1").run();
     }
@@ -329,7 +338,7 @@ async function importGames(env, items) {
     if (!title) continue;
     const titleEn = cleanString(item.title_en, 200);
     const slug = cleanString(item.slug, 80) || stableSlug(title, titleEn);
-    const type = ALLOWED_GAME_TYPES.has(item.game_type) ? item.game_type : "pc";
+    const type = item.game_type === "mobile" ? "pc" : (ALLOWED_GAME_TYPES.has(item.game_type) ? item.game_type : "pc");
     const coverUrl = item.cover_url ? safeHttpsUrl(item.cover_url) : null;
     const coverSourceSlug = cleanString(item.cover_source_slug || item.source_slug, 50).toLowerCase() || null;
     await env.DB.prepare(`INSERT INTO games (slug,title,title_en,description,cover_url,cover_source_slug,category,game_type,play_url,embed_allowed,status,updated_at)
@@ -338,11 +347,11 @@ async function importGames(env, items) {
       cover_source_slug=COALESCE(excluded.cover_source_slug,games.cover_source_slug),category=CASE WHEN excluded.category!='未分类' THEN excluded.category ELSE games.category END,game_type=CASE WHEN games.game_type IN ('online','retro') THEN games.game_type ELSE excluded.game_type END,play_url=COALESCE(excluded.play_url,games.play_url),
       embed_allowed=MAX(games.embed_allowed,excluded.embed_allowed),status='published',updated_at=CURRENT_TIMESTAMP`)
       .bind(slug, title, titleEn, cleanString(item.description, 5000), coverUrl?.href || null, coverSourceSlug,
-        cleanString(item.category, 60) || "未分类", type,
+        (item.game_type === "mobile" ? "手机游戏" : (cleanString(item.category, 60) || "未分类")), type,
         item.play_url ? (safeHttpsUrl(item.play_url, true)?.href || null) : null, item.embed_allowed ? 1 : 0).run();
     const game = await env.DB.prepare("SELECT id FROM games WHERE slug=?").bind(slug).first();
     if (!game) continue;
-    const tags = parseTags(item.tags);
+    const tags = parseTags(item.game_type === "mobile" ? [...(Array.isArray(item.tags) ? item.tags : parseTags(item.tags)), "手机游戏", "mobile"] : item.tags);
     if (tags.length) await env.DB.prepare("DELETE FROM game_tags WHERE game_id=?").bind(game.id).run();
     for (const tag of tags) {
       await env.DB.prepare("INSERT OR IGNORE INTO tags(name) VALUES (?)").bind(tag).run();
@@ -832,7 +841,7 @@ async function collectSitemapBatch(env, source) {
   }
   if (!sitemapUrls.length) return { items: [], nextIndex: 0, discovered: 0 };
   const start = Number(state?.next_index || 0) % sitemapUrls.length;
-  const batch = sitemapUrls.slice(start, start + 20);
+  const batch = sitemapUrls.slice(start, start + 8);
   const items = [];
   for (const pageUrl of batch) {
     try {
@@ -860,9 +869,11 @@ async function collectSitemapBatch(env, source) {
   return { items, nextIndex, discovered: sitemapUrls.length };
 }
 
-async function collectFeeds(env) {
+async function collectFeeds(env, onlySourceSlug = null) {
   if (!env.DB) return { collected: 0 };
-  const sources = await env.DB.prepare("SELECT * FROM sources WHERE enabled=1 AND feed_url IS NOT NULL AND feed_format IS NOT NULL ORDER BY slug").all();
+  const sources = onlySourceSlug
+    ? await env.DB.prepare("SELECT * FROM sources WHERE enabled=1 AND feed_url IS NOT NULL AND feed_format IS NOT NULL AND slug=? ORDER BY slug").bind(onlySourceSlug).all()
+    : await env.DB.prepare("SELECT * FROM sources WHERE enabled=1 AND feed_url IS NOT NULL AND feed_format IS NOT NULL ORDER BY slug").all();
   let collected = 0;
   const sourceResults = [];
   for (const source of (sources.results || [])) {
@@ -1017,13 +1028,12 @@ export default {
   },
   async scheduled(controller, env, ctx) {
     ctx.waitUntil((async () => {
-      // 定时任务自行初始化来源配置，不再依赖管理员后台手动导入或 ADMIN_TOKEN。
+      // 每分钟轮转一个资源站，完整目录通过持久化分页游标逐批扫完。
       const seedRequest = new Request("https://steam-game-hub.internal/");
       await ensureCatalogSeed(seedRequest, env);
-      const result = await collectFeeds(env);
-      console.log("Scheduled feed collection complete", result);
+      await scheduleLiveCollection(env, ctx);
     })().catch((error) => {
-      console.error("Scheduled feed collection failed:", error?.stack || error);
+      console.error("Scheduled collection dispatch failed:", error?.stack || error);
     }));
   },
 };
