@@ -50,7 +50,8 @@
     })
     .then((game) => {
       const sources = Array.isArray(game.sources) ? game.sources : [];
-      const playSources = sources.filter(source => ["online", "retro"].includes(source.kind));
+      const canPlayHere = game.embed_allowed === 1 || game.embed_allowed === true;
+      const playSources = canPlayHere ? sources.filter(source => ["online", "retro"].includes(source.kind)) : [];
       const downloadSources = sources.filter(source => !["online", "retro"].includes(source.kind));
       const authorized = Array.isArray(game.downloads) ? game.downloads : [];
       const isOnline = ["online", "retro"].includes(game.game_type) || playSources.length > 0;
@@ -95,10 +96,10 @@
         ...downloadSources.map(source => routeCard(source, "source"))
       ].join("");
       const playContent = playSources.map(source => routeCard(source, "play")).join("");
-      const fallbackPlayContent = game.play_url
-        ? `<article class="source-route-card"><div class="source-route-mark">▶</div><div class="source-route-copy"><strong>在线游玩</strong><span>${esc(hostOf(game.play_url))}</span><small>网页游戏入口</small></div><div class="source-route-actions"><button type="button" class="route-action primary" data-frame-url="${esc(game.play_url)}" data-frame-title="${esc(game.title)}" data-frame-mode="play">在本站游玩</button><a class="route-action secondary" href="${esc(game.play_url)}" target="_blank" rel="noopener noreferrer">原站备用 ↗</a></div></article>`
-        : empty("这款游戏暂时没有在线游玩入口。");
-      const sourceChips = sources.map(source => `<button type="button" data-frame-url="${esc(source.source_url)}" data-frame-title="${esc(source.name)} · ${esc(game.title)}" data-frame-mode="source"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span></button>`).join("");
+      const fallbackPlayContent = canPlayHere && game.play_url
+        ? `<article class="source-route-card"><div class="source-route-mark">▶</div><div class="source-route-copy"><strong>本站内置游戏</strong><span>${esc(hostOf(game.play_url))}</span><small>已允许在本站内嵌运行</small></div><div class="source-route-actions"><button type="button" class="route-action primary" data-frame-url="${esc(game.play_url)}" data-frame-title="${esc(game.title)}" data-frame-mode="play">在本站游玩</button></div></article>`
+        : empty("这款游戏无法确认可在本站内运行，已从在线游玩路线中移除。");
+      const sourceChips = sources.filter(source => !["online", "retro"].includes(source.kind) || canPlayHere).map(source => `<button type="button" data-frame-url="${esc(source.source_url)}" data-frame-title="${esc(source.name)} · ${esc(game.title)}" data-frame-mode="source"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span></button>`).join("");
 
       root.innerHTML = `
         <section class="detail-hero">
@@ -143,7 +144,7 @@
             </section>
             <section class="detail-route-panel">
               <div class="detail-section-heading"><div><span>PLAY ONLINE</span><h2>在线游玩</h2></div><b>${playSources.length || (game.play_url ? 1 : 0)}</b></div>
-              <p class="route-panel-intro">点击后在当前详情页内加载游戏，不自动跳离本站。部分资源站可能禁止 iframe 嵌入。</p>
+              <p class="route-panel-intro">只展示已确认允许在本站内运行的游戏。无法内嵌、需要跳转或未验证的游戏不会出现在在线游玩列表中。</p>
               <div class="route-card-list">${playContent || fallbackPlayContent}</div>
             </section>
           </aside>
