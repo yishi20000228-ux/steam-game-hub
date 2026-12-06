@@ -958,12 +958,12 @@ async function importGames(env, items) {
     const coverSourceSlug = cleanString(item.cover_source_slug || item.source_slug, 50).toLowerCase() || null;
     const coverSource = coverSourceSlug ? await getSource(env, coverSourceSlug) : null;
     const coverUrl = rawCoverUrl && hostAllowed(rawCoverUrl, parseJsonArray(coverSource?.image_hosts_json)) ? rawCoverUrl : null;
-    await env.DB.prepare(`INSERT INTO games (slug,title,title_en,description,cover_url,cover_source_slug,category,game_type,play_url,embed_allowed,status,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?, 'published',CURRENT_TIMESTAMP)
-      ON CONFLICT(slug) DO UPDATE SET title=CASE WHEN excluded.title!='' THEN excluded.title ELSE games.title END,title_en=COALESCE(NULLIF(excluded.title_en,''),games.title_en),description=COALESCE(NULLIF(excluded.description,''),games.description),cover_url=COALESCE(excluded.cover_url,games.cover_url),
+    await env.DB.prepare(`INSERT INTO games (slug,title,title_en,description,instructions,cover_url,cover_source_slug,category,game_type,play_url,embed_allowed,status,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?, 'published',CURRENT_TIMESTAMP)
+      ON CONFLICT(slug) DO UPDATE SET title=CASE WHEN excluded.title!='' THEN excluded.title ELSE games.title END,title_en=COALESCE(NULLIF(excluded.title_en,''),games.title_en),description=COALESCE(NULLIF(excluded.description,''),games.description),instructions=COALESCE(NULLIF(excluded.instructions,''),games.instructions),cover_url=COALESCE(excluded.cover_url,games.cover_url),
       cover_source_slug=COALESCE(excluded.cover_source_slug,games.cover_source_slug),category=CASE WHEN excluded.category!='未分类' THEN excluded.category ELSE games.category END,game_type=CASE WHEN games.game_type IN ('online','retro') THEN games.game_type ELSE excluded.game_type END,play_url=COALESCE(excluded.play_url,games.play_url),
       embed_allowed=MAX(games.embed_allowed,excluded.embed_allowed),status='published',updated_at=CURRENT_TIMESTAMP`)
-      .bind(slug, title, titleEn, cleanString(item.description, 5000), coverUrl?.href || null, coverSourceSlug,
+      .bind(slug, title, titleEn, cleanString(item.description, 5000), cleanString(item.instructions, 2000), coverUrl?.href || null, coverSourceSlug,
         (item.game_type === "mobile" ? "手机游戏" : (cleanString(item.category, 60) || "未分类")), type,
         item.play_url ? (safeHttpsUrl(item.play_url, true)?.href || null) : null, item.embed_allowed ? 1 : 0).run();
     const game = await env.DB.prepare("SELECT id FROM games WHERE slug=?").bind(slug).first();
@@ -1026,12 +1026,12 @@ const STARTER_GAMES = [
   { title:"艾尔登法环", title_en:"Elden Ring", description:"开放世界动作角色扮演游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/1245620/header.jpg", cover_source_slug:"byrut", category:"动作", game_type:"pc", tags:["动作","RPG","开放世界","魂类"], sources:[{slug:"steam",source_url:"https://store.steampowered.com/app/1245620/"}] },
   { title:"星露谷物语", title_en:"Stardew Valley", description:"像素风农场经营与生活模拟游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/413150/header.jpg", cover_source_slug:"byrut", category:"模拟经营", game_type:"pc", tags:["模拟","经营","农场","像素"], sources:[{slug:"steam",source_url:"https://store.steampowered.com/app/413150/"}] },
   { title:"空洞骑士", title_en:"Hollow Knight", description:"手绘风格动作冒险与类银河恶魔城游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/367520/header.jpg", cover_source_slug:"byrut", category:"冒险", game_type:"pc", tags:["冒险","独立","动作","类银河恶魔城"], sources:[{slug:"steam",source_url:"https://store.steampowered.com/app/367520/"}] },
-  { title:"水果忍者", title_en:"Fruit Ninja", description:"切水果休闲网页游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/40300/header.jpg", cover_source_slug:"byrut", category:"休闲", game_type:"online", play_url:"https://fn.heheda.top/", tags:["休闲","动作","在线小游戏"], sources:[{slug:"fruit-ninja-web",source_url:"https://fn.heheda.top/"}] },
-  { title:"贪吃蛇", title_en:"Slither.io", description:"多人在线贪吃蛇游戏。", category:"休闲", game_type:"online", play_url:"https://slither.com/io", tags:["休闲","多人","在线小游戏"], sources:[{slug:"slither",source_url:"https://slither.com/io"}] },
-  { title:"慢速公路", title_en:"Slow Roads", description:"轻松驾驶与探索的浏览器游戏。", category:"驾驶", game_type:"online", play_url:"https://slowroads.io/", tags:["驾驶","模拟","休闲","在线小游戏"], sources:[{slug:"slowroads",source_url:"https://slowroads.io/"}] },
-  { title:"反恐精英 1.6", title_en:"Counter-Strike 1.6", description:"经典第一人称多人射击游戏的浏览器入口。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/10/header.jpg", cover_source_slug:"byrut", category:"射击", game_type:"online", play_url:"https://play-cs.com/", tags:["射击","FPS","多人","在线游戏"], sources:[{slug:"play-cs",source_url:"https://play-cs.com/"}] },
-  { title:"魂斗罗", title_en:"Contra", description:"经典 FC 横版动作射击游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/1018020/header.jpg", cover_source_slug:"byrut", category:"怀旧", game_type:"retro", play_url:"https://www.yikm.net/", tags:["怀旧","街机","动作","射击"], sources:[{slug:"yikm",source_url:"https://www.yikm.net/"},{slug:"emu666",source_url:"https://www.emu666.com/game/contra"}] },
-  { title:"超级马里奥", title_en:"Super Mario", description:"经典 FC 平台跳跃游戏。", category:"怀旧", game_type:"retro", play_url:"https://www.yikm.net/", tags:["怀旧","FC","平台跳跃"], sources:[{slug:"yikm",source_url:"https://www.yikm.net/"},{slug:"emu666",source_url:"https://www.emu666.com/game/super-mario-bros-3"}] },
+  { title:"水果忍者", title_en:"Fruit Ninja", description:"切水果休闲网页游戏。", instructions:"鼠标左键或触屏拖动切开水果，尽量连续切中多个水果；避免切到炸弹。具体规则以当前游戏内提示为准。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/40300/header.jpg", cover_source_slug:"byrut", category:"休闲", game_type:"online", play_url:"https://fn.heheda.top/", tags:["休闲","动作","在线小游戏"], sources:[{slug:"fruit-ninja-web",source_url:"https://fn.heheda.top/"}] },
+  { title:"贪吃蛇", title_en:"Slither.io", description:"多人在线贪吃蛇游戏。", instructions:"移动鼠标控制蛇的方向；按住鼠标左键或空格键加速。加速会消耗体积，注意避开其他蛇。按键以当前版本提示为准。", category:"休闲", game_type:"online", play_url:"https://slither.com/io", tags:["休闲","多人","在线小游戏"], sources:[{slug:"slither",source_url:"https://slither.com/io"}] },
+  { title:"慢速公路", title_en:"Slow Roads", description:"轻松驾驶与探索的浏览器游戏。", instructions:"键盘方向键或 WASD 控制车辆；具体加速、制动和转向键以游戏内 Controls 设置为准。", category:"驾驶", game_type:"online", play_url:"https://slowroads.io/", tags:["驾驶","模拟","休闲","在线小游戏"], sources:[{slug:"slowroads",source_url:"https://slowroads.io/"}] },
+  { title:"反恐精英 1.6", title_en:"Counter-Strike 1.6", description:"经典第一人称多人射击游戏的浏览器入口。", instructions:"W/A/S/D 移动；鼠标瞄准和射击；R 换弹；Space 跳跃；1/2 切换武器；E 使用/交互。服务器或游戏模式可能更改按键。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/10/header.jpg", cover_source_slug:"byrut", category:"射击", game_type:"online", play_url:"https://play-cs.com/", tags:["射击","FPS","多人","在线游戏"], sources:[{slug:"play-cs",source_url:"https://play-cs.com/"}] },
+  { title:"魂斗罗", title_en:"Contra", description:"经典 FC 横版动作射击游戏。", instructions:"方向键移动；模拟器的 A/B 按钮分别执行游戏设定的攻击和跳跃操作；Enter 通常用于开始/暂停。实际键位以模拟器屏幕上的按键提示为准。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/1018020/header.jpg", cover_source_slug:"byrut", category:"怀旧", game_type:"retro", play_url:"https://www.yikm.net/", tags:["怀旧","街机","动作","射击"], sources:[{slug:"yikm",source_url:"https://www.yikm.net/"},{slug:"emu666",source_url:"https://www.emu666.com/game/contra"}] },
+  { title:"超级马里奥", title_en:"Super Mario", description:"经典 FC 平台跳跃游戏。", instructions:"方向键左右移动；模拟器的 A/B 按钮执行游戏设定的跳跃或加速动作；Enter 通常用于开始/暂停。实际键位以模拟器屏幕上的按键提示为准。", category:"怀旧", game_type:"retro", play_url:"https://www.yikm.net/", tags:["怀旧","FC","平台跳跃"], sources:[{slug:"yikm",source_url:"https://www.yikm.net/"},{slug:"emu666",source_url:"https://www.emu666.com/game/super-mario-bros-3"}] },
   { title:"传送门 2", title_en:"Portal 2", description:"以传送门解谜机制为核心的第一人称解谜游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/620/header.jpg", cover_source_slug:"byrut", category:"解谜", game_type:"pc", tags:["解谜","单人","合作","科幻"], sources:[{slug:"steam",source_url:"https://store.steampowered.com/app/620/"}] },
   { title:"求生之路 2", title_en:"Left 4 Dead 2", description:"合作对抗感染者的经典第一人称射击游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/550/header.jpg", cover_source_slug:"byrut", category:"射击", game_type:"pc", tags:["射击","合作","僵尸","多人"], sources:[{slug:"steam",source_url:"https://store.steampowered.com/app/550/"}] },
   { title:"泰拉瑞亚", title_en:"Terraria", description:"融合探索、建造、战斗与冒险的 2D 沙盒游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/105600/header.jpg", cover_source_slug:"byrut", category:"沙盒", game_type:"pc", tags:["沙盒","生存","建造","像素"], sources:[{slug:"steam",source_url:"https://store.steampowered.com/app/105600/"}] },
@@ -1050,7 +1050,7 @@ const STARTER_GAMES = [
 ];
 
 // Bump this only when source-config.json or STARTER_GAMES seed data must be re-applied.
-const CATALOG_SEED_VERSION = "2026-12-06-detail-performance-v1";
+const CATALOG_SEED_VERSION = "2026-12-06-inline-play-instructions-v2";
 let catalogInitialization = null;
 async function ensureCatalogSeed(request, env) {
   if (catalogInitialization) return catalogInitialization;
@@ -1216,9 +1216,11 @@ async function ensureDatabaseSchema(request, env) {
   await env.DB.prepare("INSERT OR IGNORE INTO catalog_seed_state(id) VALUES (1)").run();
 
   const state = await env.DB.prepare("SELECT indexes_version FROM catalog_seed_state WHERE id=1").first();
-  if (state?.indexes_version !== "search-v1") {
+  if (state?.indexes_version !== "search-v2-instructions") {
     await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_games_status_updated_id ON games(status, updated_at DESC, id DESC)").run();
-    await env.DB.prepare("UPDATE catalog_seed_state SET indexes_version='search-v1',updated_at=CURRENT_TIMESTAMP WHERE id=1").run();
+    try { await env.DB.prepare("ALTER TABLE games ADD COLUMN instructions TEXT NOT NULL DEFAULT ''").run(); }
+    catch (error) { if (!/duplicate column name/i.test(String(error?.message || error))) throw error; }
+    await env.DB.prepare("UPDATE catalog_seed_state SET indexes_version='search-v2-instructions',updated_at=CURRENT_TIMESTAMP WHERE id=1").run();
   }
 }
 
@@ -1282,6 +1284,7 @@ function parseJsonCatalog(body, source, base) {
   const urlKeys=["url","link","href","source_url","sourceUrl","detail","detail_url","detailUrl","permalink","canonical_url","canonicalUrl","game_url","gameUrl"];
   const imageKeys=["cover","cover_url","coverUrl","image","image_url","imageUrl","thumbnail","thumbnail_url","thumbnailUrl","thumb","icon","poster"];
   const descKeys=["description","summary","excerpt","intro","desc"];
+  const instructionKeys=["instructions","controls","control","how_to_play","howToPlay","gameplay","操作说明","操作方法","玩法","操作"];
   const get=(o,keys)=>{
     for(const k of keys){
       const value=o?.[k];
@@ -1312,7 +1315,8 @@ function parseJsonCatalog(body, source, base) {
       if(u&&hostAllowed(u,hosts)&&u.pathname!=="/"&&!/^(首页|home|登录|注册|更多|搜索|分类|游戏大全|下载|播放|下一页|上一页)$/i.test(title)){
         const img=get(v,imageKeys) || embeddedImage;
         const description = get(v,descKeys) || String(renderedExcerpt).replace(/<[^>]*>/g," ");
-        found.push({title,description:cleanString(description,4000),cover_url:img?absoluteUrl(img,base):null,category:cleanString(itemCategory,60)||(source.kind==="online"?"在线游戏":source.kind==="retro"?"怀旧游戏":source.kind==="mobile"?"手机游戏":"未分类"),game_type:source.kind==="mobile"?"mobile":(source.kind==="online"||source.kind==="retro"?source.kind:"pc"),source_slug:source.slug,source_url:u.href,tags:parseTags(itemTags)});
+        const instructions = get(v,instructionKeys).replace(/<[^>]*>/g, " ").trim();
+        found.push({title,description:cleanString(description,4000),instructions:cleanString(instructions,2000),cover_url:img?absoluteUrl(img,base):null,category:cleanString(itemCategory,60)||(source.kind==="online"?"在线游戏":source.kind==="retro"?"怀旧游戏":source.kind==="mobile"?"手机游戏":"未分类"),game_type:source.kind==="mobile"?"mobile":(source.kind==="online"||source.kind==="retro"?source.kind:"pc"),source_slug:source.slug,source_url:u.href,tags:parseTags(itemTags)});
       }
     }
     for(const x of Object.values(v))if(x&&typeof x==="object")walk(x,d+1);
