@@ -103,7 +103,7 @@
     }
   }
   form.addEventListener("submit", (event) => { event.preventDefault(); page = 1; loadResults(); });
-  input.addEventListener("input", () => { if (steamStoreLink) steamStoreLink.href = "https://store.steampowered.com/search/?term=" + encodeURIComponent(input.value.trim()); clearTimeout(debounceTimer); debounceTimer = setTimeout(() => { page = 1; loadResults(); }, 250); });
+  input.addEventListener("input", () => { if (steamStoreLink) steamStoreLink.href = "/steam.html?q=" + encodeURIComponent(input.value.trim()); clearTimeout(debounceTimer); debounceTimer = setTimeout(() => { page = 1; loadResults(); }, 250); });
   typeSelect.addEventListener("change", () => { page = 1; loadResults(); });
   async function loadSources() {
     try {
