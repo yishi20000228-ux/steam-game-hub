@@ -1315,6 +1315,11 @@ function parseJsonCatalog(body, source, base) {
   const imageKeys=["cover","cover_url","coverUrl","image","image_url","imageUrl","thumbnail","thumbnail_url","thumbnailUrl","thumb","icon","poster"];
   const descKeys=["description","summary","excerpt","intro","desc"];
   const instructionKeys=["instructions","controls","control","how_to_play","howToPlay","gameplay","操作说明","操作方法","玩法","操作"];
+  const downloadKeys=["download_url","downloadUrl","apk_url","apkUrl","file_url","fileUrl","download_link","downloadLink","download"];
+  const fileNameKeys=["file_name","fileName","filename","file"];
+  const mimeKeys=["mime_type","mimeType","content_type","contentType"];
+  const packageKeys=["package_name","packageName","android_package","application_id","applicationId"];
+  const archiveKeys=["archive_contents","archiveContents","inner_files","innerFiles","file_list","fileList","contents"];
   const get=(o,keys)=>{
     for(const k of keys){
       const value=o?.[k];
@@ -1346,7 +1351,13 @@ function parseJsonCatalog(body, source, base) {
         const img=get(v,imageKeys) || embeddedImage;
         const description = get(v,descKeys) || String(renderedExcerpt).replace(/<[^>]*>/g," ");
         const instructions = get(v,instructionKeys).replace(/<[^>]*>/g, " ").trim();
-        found.push({title,description:cleanString(description,4000),instructions:cleanString(instructions,2000),cover_url:img?absoluteUrl(img,base):null,category:cleanString(itemCategory,60)||(source.kind==="online"?"在线游戏":source.kind==="retro"?"怀旧游戏":source.kind==="mobile"?"手机游戏":"未分类"),game_type:source.kind==="mobile"?"mobile":(source.kind==="online"||source.kind==="retro"?source.kind:"pc"),source_slug:source.slug,source_url:u.href,tags:parseTags(itemTags)});
+        const rawDownload = get(v,downloadKeys);
+        const downloadUrl = rawDownload ? absoluteUrl(rawDownload,base) : "";
+        const fileName = get(v,fileNameKeys);
+        const mimeType = get(v,mimeKeys);
+        const packageName = get(v,packageKeys);
+        const archiveContents = get(v,archiveKeys);
+        found.push({title,description:cleanString(description,4000),instructions:cleanString(instructions,2000),cover_url:img?absoluteUrl(img,base):null,category:cleanString(itemCategory,60)||(source.kind==="online"?"在线游戏":source.kind==="retro"?"怀旧游戏":source.kind==="mobile"?"手机游戏":"未分类"),game_type:source.kind==="mobile"?"mobile":(source.kind==="online"||source.kind==="retro"?source.kind:"pc"),source_slug:source.slug,source_url:u.href,download_url:downloadUrl,file_name:fileName,mime_type:mimeType,package_name:packageName,archive_contents:archiveContents,tags:parseTags(itemTags)});
       }
     }
     for(const x of Object.values(v))if(x&&typeof x==="object")walk(x,d+1);
@@ -1820,14 +1831,18 @@ async function collectSitemapBatch(env, source) {
       if (length > 2_000_000) continue;
       const body = await response.text();
       if (body.length > 2_000_000 || !/html/i.test(response.headers.get("content-type") || "text/html")) continue;
-      const metadata = await parseHtmlMetadata(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), pageUrl);
+      const detailResponse = new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } });
+      const [metadata, downloads] = await Promise.all([
+        parseHtmlMetadata(detailResponse.clone(), pageUrl),
+        parseHtmlDownloads(detailResponse.clone(), pageUrl, source)
+      ]);
       const title = cleanString(metadata.title, 200).replace(/\s*[|｜–—-]\s*[^|｜–—-]{1,80}$/, "").trim();
       if (!title || /^(首页|home|登录|注册|搜索|分类|游戏大全|404|not found)$/i.test(title)) continue;
       items.push({
         title, description: cleanString(metadata.description, 4000), cover_url: metadata.cover_url || null,
         category: source.kind || "未分类",
         game_type: source.kind === "mobile" ? "mobile" : (source.kind === "online" || source.kind === "retro" ? source.kind : "pc"),
-        source_slug: source.slug, source_url: pageUrl, tags: metadata.tags || [], downloads: [],
+        source_slug: source.slug, source_url: pageUrl, tags: metadata.tags || [], downloads,
         play_url: (source.kind === "online" || source.kind === "retro") ? pageUrl : null, embed_allowed: (source.kind === "online" || source.kind === "retro") && canInlineFrameSource(source.slug)
       });
     } catch (error) { console.warn("Sitemap detail failed:", source.slug, error.message); }
