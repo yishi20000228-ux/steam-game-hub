@@ -1929,7 +1929,7 @@ async function collectFeeds(env, onlySourceSlug = null) {
         let catalogIndex = Math.max(0, Number(savedState.catalog_index) || 0) % Math.max(1, feedUrls.length);
         const sourceBatchLimit = source.slug === "xkkgame" ? 360 : 100;
         // Reserve room for sitemap detail pages; otherwise a full catalog batch starves sitemap URLs forever.
-        const catalogBatchLimit = source.slug === "xkkgame" ? 300 : 72;
+        const catalogBatchLimit = source.slug === "xkkgame" ? 120 : 72;
         let discoveredApiUrls = [];
         let apiDiscoveryAttempted = false;
         let processedCatalogs = 0;
@@ -1976,6 +1976,8 @@ async function collectFeeds(env, onlySourceSlug = null) {
             const isWordPressCollection = /\/wp-json\/wp\/v2\//i.test(apiBase.pathname);
             let pageNumber = Math.max(1, Number(apiCursors[apiUrl]) || Number(apiBase.searchParams.get("page")) || 1);
             for (let apiPageIndex = 0; apiPageIndex < (isWordPressCollection ? 3 : 1); apiPageIndex++) {
+              // Do not advance past a full API page unless the whole page fits in this run.
+              if (isWordPressCollection && sourceBatchLimit - items.length < 100) break;
               const pageUrl = new URL(apiBase.href);
               if (isWordPressCollection) { pageUrl.searchParams.set("per_page", "100"); pageUrl.searchParams.set("page", String(pageNumber)); pageUrl.searchParams.set("_embed", "1"); }
               const apiResponse = await fetchAllowlisted(pageUrl.href, feedHosts, { Accept: "application/json,text/plain,*/*;q=0.8" });
@@ -1992,6 +1994,9 @@ async function collectFeeds(env, onlySourceSlug = null) {
             }
           } catch (error) { console.warn("Discovered JSON API failed:", source.slug, apiUrl, error.message); }
         }
+        await env.DB.prepare(`INSERT INTO source_crawl_state(source_slug,next_page_url,updated_at) VALUES (?,?,CURRENT_TIMESTAMP)
+          ON CONFLICT(source_slug) DO UPDATE SET next_page_url=excluded.next_page_url,updated_at=CURRENT_TIMESTAMP`)
+          .bind(source.slug, JSON.stringify({ pages: cursors, api_pages: apiCursors, catalog_index: catalogIndex })).run();
         for (const rawJsonUrl of configuredJsonUrls) {
           const jsonUrl = safeHttpsUrl(rawJsonUrl);
           if (!jsonUrl || !hostAllowed(jsonUrl, feedHosts)) continue;
