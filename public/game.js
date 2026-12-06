@@ -27,7 +27,7 @@
       <div class="source-route-copy"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span><small>${isPlay ? "网页游戏入口" : "资源站详情 / 下载页"}</small></div>
       <div class="source-route-actions">
         ${frameButton(source, mode, isPlay ? "在本站尝试游玩" : "本站内查看")}
-        ${isPlay ? "" : `<a class="route-action secondary" href="${esc(source.source_url)}" target="_blank" rel="noopener noreferrer">原站备用 ↗</a>`}
+        ${isPlay ? `<a class="route-action secondary" href="${esc(source.source_url)}" target="_blank" rel="noopener noreferrer">直接打开游戏本体 ↗</a>` : `<a class="route-action secondary" href="${esc(source.source_url)}" target="_blank" rel="noopener noreferrer">原站备用 ↗</a>`}
       </div>
     </article>`;
   };
@@ -58,11 +58,12 @@
     .then((game) => {
       const sources = Array.isArray(game.sources) ? game.sources : [];
       const canPlayHere = game.embed_allowed === 1 || game.embed_allowed === true;
+      const externalPlayUrl = !canPlayHere && /^https?:\/\//i.test(String(game.play_url || "")) ? String(game.play_url) : "";
       const playSources = canPlayHere ? sources.filter(source => ["online", "retro"].includes(source.kind) && inlinePlaySourceSlugs.has(source.slug)) : [];
       const downloadSources = sources.filter(source => !["online", "retro"].includes(source.kind));
       const authorized = Array.isArray(game.downloads) ? game.downloads : [];
       const isOnline = ["online", "retro"].includes(game.game_type) || playSources.length > 0;
-      const routesCount = sources.length + authorized.length + (game.play_url && /^\/arcade\/[a-z0-9-]+\/index\.html$/i.test(game.play_url) ? 1 : 0);
+      const routesCount = sources.length + authorized.length + (game.play_url && /^\/arcade\/[a-z0-9-]+\/index\.html$/i.test(game.play_url) ? 1 : 0) + (externalPlayUrl ? 1 : 0);
       const fallbackCover = generatedCover(game);
       const cover = game.cover
         ? `<img class="detail-poster-image" src="${esc(game.cover)}" alt="${esc(game.title)}" fetchpriority="high" decoding="async" onerror="this.remove();this.parentElement.querySelector('.detail-poster-fallback').hidden=false">${fallbackCover.replace('class="detail-poster-fallback','class="detail-poster-fallback').replace('role="img"','hidden="hidden" role="img')}`
@@ -81,7 +82,9 @@
       const localPlayAction = isOnline && canPlayHere && game.play_url && /^\/arcade\/[a-z0-9-]+\/index\.html$/i.test(game.play_url)
         ? `<button type="button" class="detail-hero-cta" data-frame-url="${esc(game.play_url)}" data-frame-title="${esc(game.title)}" data-frame-mode="play">在本站直接游玩 ▶</button>`
         : "";
-      const heroAction = localPlayAction || (primarySource
+      const heroAction = localPlayAction || (externalPlayUrl
+        ? `<a class="detail-hero-cta" href="${esc(externalPlayUrl)}" target="_blank" rel="noopener noreferrer">打开游戏本体 ↗</a>`
+        : (primarySource
         ? `<button type="button" class="detail-hero-cta" data-frame-url="${esc(primarySource.source_url)}" data-frame-title="${esc(game.title)}" data-frame-mode="${isOnline ? "play" : "source"}">${isOnline ? "在本站尝试游玩" : "本站内查看资源"} ↗</button>`
         : (authorized[0]
           ? `<a class="detail-hero-cta" href="/api/download/${Number(authorized[0].id)}">本站下载游戏 ↓</a>`
@@ -108,7 +111,9 @@
       const playContent = playSources.map(source => routeCard(source, "play")).join("");
       const fallbackPlayContent = canPlayHere && game.play_url
         ? `<article class="source-route-card"><div class="source-route-mark">▶</div><div class="source-route-copy"><strong>本站内置游戏</strong><span>${esc(hostOf(game.play_url))}</span><small>已允许在本站内嵌运行</small></div><div class="source-route-actions"><button type="button" class="route-action primary" data-frame-url="${esc(game.play_url)}" data-frame-title="${esc(game.title)}" data-frame-mode="play">在本站游玩</button></div></article>`
-        : empty("这款游戏暂时没有可在本站内尝试的入口，因此不会提供外部跳转。");
+        : externalPlayUrl
+          ? `<article class="source-route-card"><div class="source-route-mark">↗</div><div class="source-route-copy"><strong>原站游戏本体</strong><span>${esc(hostOf(externalPlayUrl))}</span><small>直接打开游戏页面，不经过资源站首页</small></div><div class="source-route-actions"><a class="route-action primary" href="${esc(externalPlayUrl)}" target="_blank" rel="noopener noreferrer">打开游戏本体 ↗</a></div></article>`
+          : empty("暂未采集到可用的在线游戏入口。");
       const sourceChips = isOnline ? "" : sources.filter(source => !["online", "retro"].includes(source.kind)).map(source => `<button type="button" data-frame-url="${esc(source.source_url)}" data-frame-title="${esc(source.name)} · ${esc(game.title)}" data-frame-mode="source"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span></button>`).join("");
 
       root.innerHTML = `
@@ -154,7 +159,7 @@
             </section>
             <section class="detail-route-panel">
               <div class="detail-section-heading"><div><span>PLAY ONLINE</span><h2>在线游玩</h2></div><b>${playSources.length || (game.play_url ? 1 : 0)}</b></div>
-              <p class="route-panel-intro">在线游戏在本站内嵌尝试加载；源站若禁止 iframe，浏览器会拒绝显示。本站不会自动跳转到外部网站。</p>
+              <p class="route-panel-intro">支持本站内嵌游玩；如果源站不允许嵌入，也可以直接打开该游戏的原站本体页面。不会把资源站首页冒充游戏入口。</p>
               <div class="route-card-list">${playContent || fallbackPlayContent}</div>
             </section>
           </aside>
@@ -175,7 +180,7 @@
               allow="autoplay; fullscreen; gamepad; pointer-lock; clipboard-read; clipboard-write"
               allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
           </div>
-          <p class="source-viewer-note">如果源站禁止 iframe，游戏区域可能显示空白；本站不会移除或绕过源站安全限制，也不会自动跳转到外部网站。</p>
+          <p class="source-viewer-note">如果源站禁止 iframe，可使用详情页提供的“直接打开游戏本体”链接；本站不会移除或绕过源站安全限制。</p>
         </dialog>
       `;
 
