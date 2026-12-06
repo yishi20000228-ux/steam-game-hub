@@ -704,7 +704,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
   const target = proxyTargetUrl(raw, true);
   let hosts = [];
   let sourceHomepage = "";
-  if (steam) hosts = ["steampowered.com", "steamstatic.com", "steamcommunity.com", "steam-chat.com", "help.steampowered.com"];
+  if (steam) hosts = ["steampowered.com", "steamstatic.com", "steamcommunity.com", "steam-chat.com", "help.steampowered.com", "api.steampowered.com"];
   else {
     if (!/^[a-z0-9-]{1,60}$/.test(slug || "")) return text("资源站标识无效", 400);
     const source = await env.DB.prepare("SELECT slug,enabled,homepage,feed_hosts_json,image_hosts_json,download_hosts_json,proxy_hosts_json FROM sources WHERE slug=?").bind(slug).first();
@@ -735,9 +735,17 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
     return text("代理仅支持 GET、HEAD 和 POST", 405, { Allow: "GET, HEAD, POST" });
   }
 
-  for (const key of ["content-type", "accept-language", "range", "if-range"]) {
+  for (const key of ["content-type", "accept-language", "range", "if-range", "if-none-match", "if-modified-since", "x-requested-with", "x-steam-language"]) {
     const value = request.headers.get(key);
     if (value && value.length <= 2048) upstreamHeaders.set(key, value);
+  }
+  // Forward Steam Web API credentials only to Steam's API host, never to CDN or page hosts.
+  const steamApiHeaders = new Headers();
+  if (steam && target.hostname === "api.steampowered.com") {
+    for (const key of ["authorization", "x-webapi-key", "x-webapi-token"]) {
+      const value = request.headers.get(key);
+      if (value && value.length <= 4096) steamApiHeaders.set(key, value);
+    }
   }
   let method = request.method;
   let finalUrl = target;
@@ -746,7 +754,11 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
   try {
     for (let hop = 0; hop <= 4; hop++) {
       if (!safeHttpsUrl(finalUrl.href, true) || !hostAllowed(finalUrl, hosts)) return text("资源站跳转到了未授权域名，已阻止", 403);
-      const init = { method, headers: upstreamHeaders, redirect: "manual" };
+      const requestHeaders = new Headers(upstreamHeaders);
+      if (steam && finalUrl.hostname === "api.steampowered.com") {
+        for (const [key, value] of steamApiHeaders) requestHeaders.set(key, value);
+      }
+      const init = { method, headers: requestHeaders, redirect: "manual" };
       if (!["GET", "HEAD"].includes(method)) {
         init.body = request.clone().body;
         init.duplex = "half";
