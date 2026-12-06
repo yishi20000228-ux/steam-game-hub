@@ -23,9 +23,14 @@
     const cover = game.cover
       ? `<img loading="lazy" src="${escapeHtml(game.cover)}" alt="${escapeHtml(game.title)}" onerror="this.remove();this.parentElement.querySelector('.cover-fallback').hidden=false">`
       : "";
-    const sources = (game.sources || []).map((name) => `<span class="source-chip">${escapeHtml(name)}</span>`).join("");
+    const sourceLinks = (game.source_links || []).filter((source) => /^https:\/\//i.test(source.url || ""));
+    const sources = sourceLinks.length
+      ? sourceLinks.map((source) => `<a class="source-chip" href="${escapeHtml(source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.name)} 原始页面 ↗</a>`).join("")
+      : (game.sources || []).map((name) => `<span class="source-chip">${escapeHtml(name)}</span>`).join("");
     const tags = (game.tags || []).map((tag) => `<button class="game-tag" type="button" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`).join("");
-    let action = "<span class='action-btn disabled'>资源待收录</span>";
+    let action = sourceLinks.length
+      ? `<a class="action-btn primary" href="${escapeHtml(sourceLinks[0].url)}" target="_blank" rel="noopener noreferrer">打开资源站</a>`
+      : "<span class='action-btn disabled'>暂无可用下载</span>";
     if (["online", "retro"].includes(game.game_type) && game.play_url) {
       action = game.embed_allowed
         ? `<button class="action-btn primary" type="button" data-embed="${escapeHtml(game.play_url)}" data-title="${escapeHtml(game.title)}">本页游玩</button><a class="action-btn" target="_blank" rel="noopener noreferrer" href="${escapeHtml(game.play_url)}">新窗口打开</a>`
@@ -59,7 +64,7 @@
       total = Number(data.total || 0);
       resultCount.textContent = `${total} 款游戏`;
       resultsTitle.textContent = query ? `“${query}”的搜索结果` : activeTag ? `标签：${activeTag}` : "精选游戏";
-      resultDescription.textContent = "结果来自已导入并建立索引的数据源；下载按钮只显示经过授权的文件。";
+      resultDescription.textContent = data.items.some((item) => item.external) ? "本地目录未命中，以下为 Steam 商店实时搜索结果。" : "来源入口可直接打开原资源站；仅在确有授权文件时显示下载按钮。";
       apiStatus.textContent = "搜索数据库已连接";
       grid.innerHTML = data.items.length ? data.items.map(cardHtml).join("") : '<div class="state-card">暂时没有匹配结果。请更换关键词，或在数据管理页导入已授权的资源目录。</div>';
       const pages = Math.max(1, Math.ceil(total / Number(data.limit || 24)));
