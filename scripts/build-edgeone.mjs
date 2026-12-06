@@ -18,5 +18,13 @@ rmSync(outputDir, { recursive: true, force: true });
 mkdirSync(outputDir, { recursive: true });
 cpSync(publicDir, outputDir, { recursive: true });
 
+// Keep the administration console on the protected Cloudflare Worker only.
+for (const file of ["admin.html", "admin.js", "import-template.json"]) {
+  rmSync(resolve(outputDir, file), { force: true });
+}
+if (existsSync(resolve(outputDir, "admin.html")) || existsSync(resolve(outputDir, "admin.js"))) {
+  throw new Error("Admin assets must not be present in the public EdgeOne build.");
+}
+
 console.log("EdgeOne static output created in dist/.");
 console.log("The EdgeOne CLI will compile cloud-functions/ into .edgeone/cloud-functions/api-node.");
