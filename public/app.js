@@ -74,7 +74,7 @@
       } else {
         const sourceSearchLinks = sourceCatalog.map((source) => {
           try {
-            const domain = new URL(source.homepage).hostname.replace(/^www\\./i, "");
+            const domain = new URL(source.homepage).hostname.replace(/^www[.]/i, "");
             const searchUrl = "https://www.google.com/search?q=" + encodeURIComponent("site:" + domain + " " + query);
             return `<a class="source-chip" href="${escapeHtml(searchUrl)}" target="_blank" rel="noopener noreferrer">在 ${escapeHtml(source.name)} 搜索 ↗</a>`;
           } catch { return ""; }
