@@ -145,3 +145,14 @@ CREATE TABLE IF NOT EXISTS game_metadata_state (
 );
 CREATE INDEX IF NOT EXISTS idx_game_metadata_state_due
   ON game_metadata_state(status, next_retry_at, attempts);
+
+-- Supports the default newest-first catalogue without scanning every game row.
+CREATE INDEX IF NOT EXISTS idx_games_status_updated_id ON games(status, updated_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS catalog_seed_state (
+  id INTEGER PRIMARY KEY CHECK (id=1),
+  seed_version TEXT NOT NULL DEFAULT '',
+  indexes_version TEXT NOT NULL DEFAULT '',
+  locked_until TEXT NOT NULL DEFAULT '1970-01-01 00:00:00',
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
