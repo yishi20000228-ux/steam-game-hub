@@ -253,7 +253,8 @@ async function fetchAllowlisted(url, hosts, headers, maxRedirects = 4, method = 
         await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
         continue;
       }
-      if (![429, 500, 502, 503, 504].includes(response.status) || attempt === 2) break;
+      // Retry transient CDN/origin failures, including Cloudflare's 520/521 family; 403 is intentionally not bypassed.
+      if (![429, 500, 502, 503, 504, 520, 521, 522, 523, 524].includes(response.status) || attempt === 2) break;
       const retryAfter = Number(response.headers.get("retry-after") || 0);
       try { await response.body?.cancel(); } catch {}
       await new Promise((resolve) => setTimeout(resolve, Math.min(1500, retryAfter > 0 ? retryAfter * 1000 : 250 * (attempt + 1))));
