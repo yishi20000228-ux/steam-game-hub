@@ -65,6 +65,33 @@ async function getSource(env, slug) {
   return env.DB.prepare("SELECT * FROM sources WHERE slug = ? AND enabled IN (0,1)").bind(slug).first();
 }
 
+async function scheduleLiveCollection(env, ctx) {
+  // Search-triggered collection: at most one run per minute across all Worker isolates.
+  // The D1 lease prevents simultaneous searches from launching duplicate crawls.
+  const lease = await env.DB.prepare(`
+    INSERT INTO collection_control (id, locked_until, next_allowed_at)
+    VALUES (1, datetime('now', '+10 minutes'), datetime('now', '+1 minute'))
+    ON CONFLICT(id) DO UPDATE SET
+      locked_until=excluded.locked_until,
+      next_allowed_at=excluded.next_allowed_at
+    WHERE collection_control.locked_until < CURRENT_TIMESTAMP
+      AND collection_control.next_allowed_at < CURRENT_TIMESTAMP
+    RETURNING id
+  `).first();
+  if (!lease) return false;
+  ctx.waitUntil((async () => {
+    try {
+      const result = await collectFeeds(env);
+      console.log("Live search-triggered collection complete", result);
+    } catch (error) {
+      console.error("Live search-triggered collection failed:", error?.stack || error);
+    } finally {
+      await env.DB.prepare("UPDATE collection_control SET locked_until=CURRENT_TIMESTAMP WHERE id=1").run();
+    }
+  })());
+  return true;
+}
+
 async function searchGames(request, env) {
   await ensureCatalogSeed(request, env);
   const url = new URL(request.url);
@@ -961,7 +988,7 @@ export default {
         }
       }
       if (url.pathname === "/api/search" && request.method === "GET") {
-        try { return await searchGames(request, env); }
+        try { return await searchGames(request, env, ctx); }
         catch (error) {
           console.error("Search failed:", error?.stack || error);
           return json({ error: "搜索或数据库初始化失败", details: cleanString(error?.message || String(error), 500) }, 500);
