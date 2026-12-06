@@ -791,12 +791,15 @@ function parseJsonCatalog(body, source, base) {
       v?._embedded?.["wp:featuredmedia"]?.[0]?.media_details?.sizes?.large?.source_url ||
       v?.featured_image || v?.featuredImage || "";
     const renderedExcerpt = v?.excerpt?.rendered || v?.content?.rendered || "";
+    const rawTagValues = [v.tags,v.genres,v.categories,v.keywords,v.genre].flatMap((value) => Array.isArray(value) ? value : (value ? [value] : []));
+    const itemTags = rawTagValues.map((value) => typeof value === "string" ? value : (value?.name || value?.label || value?.title || value?.description || "")).filter(Boolean);
+    const itemCategory = get(v,["category_name","categoryName","category","genre_name","genreName"]) || (Array.isArray(v.categories) ? (v.categories[0]?.name || v.categories[0] || "") : "");
     if(title.length>=2&&raw){
       const u=safeHttpsUrl(absoluteUrl(raw,base),true);
       if(u&&hostAllowed(u,hosts)&&u.pathname!=="/"&&!/^(首页|home|登录|注册|更多|搜索|分类|游戏大全|下载|播放|下一页|上一页)$/i.test(title)){
         const img=get(v,imageKeys) || embeddedImage;
         const description = get(v,descKeys) || String(renderedExcerpt).replace(/<[^>]*>/g," ");
-        found.push({title,description:cleanString(description,4000),cover_url:img?absoluteUrl(img,base):null,category:source.kind||"未分类",game_type:source.kind==="online"||source.kind==="retro"?source.kind:"pc",source_slug:source.slug,source_url:u.href,tags:[]});
+        found.push({title,description:cleanString(description,4000),cover_url:img?absoluteUrl(img,base):null,category:cleanString(itemCategory,60)||(source.kind==="online"?"在线游戏":source.kind==="retro"?"怀旧游戏":source.kind==="mobile"?"手机游戏":"未分类"),game_type:source.kind==="mobile"?"mobile":(source.kind==="online"||source.kind==="retro"?source.kind:"pc"),source_slug:source.slug,source_url:u.href,tags:parseTags(itemTags)});
       }
     }
     for(const x of Object.values(v))if(x&&typeof x==="object")walk(x,d+1);
@@ -890,7 +893,7 @@ async function parseHtmlCatalog(response, source, baseOverride) {
       title: record.title,
       description: "",
       cover_url: record.cover_url || null,
-      category: source.kind || "未分类",
+      category: source.kind === "online" ? "在线游戏" : (source.kind === "retro" ? "怀旧游戏" : (source.kind === "mobile" ? "手机游戏" : "未分类")),
       game_type: source.kind === "mobile" ? "mobile" : (source.kind === "online" || source.kind === "retro" ? source.kind : "pc"),
       source_slug: source.slug,
       source_url: record.source_url,
@@ -949,7 +952,7 @@ async function parseHtmlCatalog(response, source, baseOverride) {
     title: cleanString(record.title, 200),
     description: cleanString(record.description, 4000),
     cover_url: record.cover_url || null,
-    category: source.kind || "未分类",
+    category: source.kind === "online" ? "在线游戏" : (source.kind === "retro" ? "怀旧游戏" : (source.kind === "mobile" ? "手机游戏" : "未分类")),
     game_type: source.kind === "mobile" ? "mobile" : (source.kind === "online" || source.kind === "retro" ? source.kind : "pc"),
     source_slug: source.slug,
     source_url: record.source_url || base,
