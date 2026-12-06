@@ -89,6 +89,8 @@ async function scheduleLiveCollection(env, ctx) {
         LIMIT 1
       `).first();
       if (!source?.slug) return;
+      // Mark the source before network work so a timed-out isolate cannot starve the rotation.
+      await env.DB.prepare("INSERT INTO source_collection_stats(source_slug,last_run_at,last_status) VALUES (?,CURRENT_TIMESTAMP,'running') ON CONFLICT(source_slug) DO UPDATE SET last_run_at=CURRENT_TIMESTAMP,last_status='running',last_error=NULL").bind(source.slug).run();
       const result = await collectFeeds(env, source.slug);
       console.log("Rotating source collection complete", { source: source.slug, ...result });
     } catch (error) {
