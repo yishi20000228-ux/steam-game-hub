@@ -159,7 +159,11 @@ async function searchGames(request, env, ctx) {
   const binds = [];
   if (type === "mobile") { where.push("(g.game_type='mobile' OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='mobile'))"); }
   else if (type === "pc") { where.push("(g.game_type='pc' OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='pc'))"); }
-  else if (type === "online") { where.push("(g.play_url IS NOT NULL AND (g.embed_allowed=1 OR g.play_url LIKE 'http://%' OR g.play_url LIKE 'https://%') AND (g.game_type IN ('online','retro') OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='browser')))"); }
+  else if (type === "online") {
+    // 在线分类必须同时满足：明确的游戏入口、在线游戏来源或允许内嵌来源，
+    // 且不能同时被识别为 PC/Android 下载游戏。普通资源站详情页不等于可玩的游戏入口。
+    where.push("(g.game_type IN ('online','retro') AND g.play_url IS NOT NULL AND (g.embed_allowed=1 OR EXISTS (SELECT 1 FROM game_sources ogs JOIN sources os ON os.slug=ogs.source_slug WHERE ogs.game_id=g.id AND os.slug IN ('poki','crazygames','cartoongames','fruit-ninja-web','slither','slowroads','play-cs','douyin-mini','board-games','80joy','yikm','emu666'))) AND NOT EXISTS (SELECT 1 FROM game_platforms op WHERE op.game_id=g.id AND op.platform IN ('pc','mobile')))");
+  }
   else if (ALLOWED_GAME_TYPES.has(type)) { where.push("g.game_type = ?"); binds.push(type); }
   else { where.push("(g.game_type NOT IN ('online','retro') OR (g.play_url IS NOT NULL AND (g.embed_allowed=1 OR g.play_url LIKE 'http://%' OR g.play_url LIKE 'https://%')))"); }
   if (sourceSlug) { where.push("EXISTS (SELECT 1 FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND s.slug=?)"); binds.push(sourceSlug); }
@@ -2134,8 +2138,13 @@ async function collectFeeds(env, onlySourceSlug = null) {
             const jsonItems = parseJsonCatalog(body, source, pageUrl);
             const pageItems = jsonItems.length ? jsonItems : await parseHtmlCatalog(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), source, pageUrl);
             items.push(...pageItems.map((item) => ({ ...item, catalog_url: catalogUrl, game_type: inferGamePlatforms(item, source.slug, catalogUrl).includes("mobile") ? "mobile" : item.game_type, cover_source_slug: source.slug,
-              play_url: (source.kind === "online" || source.kind === "retro") ? (item.source_url || null) : null,
-              embed_allowed: (source.kind === "online" || source.kind === "retro") && canInlineFrameSource(source.slug), downloads: [] })));
+              // A catalog/detail URL is not automatically a playable game URL.
+              // Only an explicitly extracted play_url/game_url/embed_url can enter the online-play field.
+              play_url: (source.kind === "online" || source.kind === "retro")
+                ? (normalizePlayUrl(item.play_url || item.game_url || item.embed_url || null))
+                : null,
+              embed_allowed: Boolean(item.play_url || item.game_url || item.embed_url) &&
+                (source.kind === "online" || source.kind === "retro") && canInlineFrameSource(source.slug), downloads: [] })));
             const nextPage = await findNextCatalogPage(body, source, pageUrl);
             pageUrl = nextPage || catalogUrl;
             if (items.length >= catalogBatchLimit) break;
