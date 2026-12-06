@@ -16,5 +16,5 @@ database_id = "36063c6e-ecbd-4f69-a230-ba50edcc4804"
 
 [triggers]
 # 每小时持续检查已启用的 HTML/RSS/JSON 网页目录；详情页抓取受主机白名单限制。
-crons = ["0 * * * *"]
+crons = ["* * * * *"]
 #（注：内容由AI生成）
