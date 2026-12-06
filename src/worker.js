@@ -477,6 +477,38 @@ function parseRss(xml, sourceSlug) {
 function absoluteUrl(raw, base) {
   try { return new URL(raw, base).href; } catch { return ""; }
 }
+
+function parseJsonCatalog(body, source, base) {
+  const hosts = parseJsonArray(source.feed_hosts_json), payloads = [];
+  const add = value => { try { payloads.push(JSON.parse(value)); } catch {} };
+  add(body);
+  for (const match of String(body).matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+    if (/application\/(?:ld\+)?json/i.test(match[1] || "") || /__NEXT_DATA__|__NUXT__|__APOLLO_STATE__|INITIAL_STATE/i.test(match[1] || "")) add((match[2] || "").trim());
+  }
+  const found=[], visited=new Set();
+  const titleKeys=["title","name","game_name","gameName","app_name","appName","displayName"];
+  const urlKeys=["url","link","href","detail_url","detailUrl","permalink","canonical_url","canonicalUrl","game_url","gameUrl"];
+  const imageKeys=["cover","cover_url","coverUrl","image","image_url","imageUrl","thumbnail","thumb","icon","poster"];
+  const descKeys=["description","summary","excerpt","intro","desc"];
+  const get=(o,keys)=>{for(const k of keys)if(typeof o?.[k]==="string"&&o[k].trim())return o[k].trim();return "";};
+  const walk=(v,d=0)=>{
+    if(!v||typeof v!=="object"||d>12)return;
+    if(Array.isArray(v)){for(const x of v)walk(x,d+1);return;}
+    if(visited.has(v))return; visited.add(v);
+    const title=cleanString(get(v,titleKeys),180), raw=get(v,urlKeys);
+    if(title.length>=2&&raw){
+      const u=safeHttpsUrl(absoluteUrl(raw,base),true);
+      if(u&&hostAllowed(u,hosts)&&u.pathname!=="/"&&!/^(首页|home|登录|注册|更多|搜索|分类|游戏大全|下载|播放|下一页|上一页)$/i.test(title)){
+        const img=get(v,imageKeys);
+        found.push({title,description:cleanString(get(v,descKeys),4000),cover_url:img?absoluteUrl(img,base):null,category:source.kind||"未分类",game_type:source.kind==="online"||source.kind==="retro"?source.kind:"pc",source_slug:source.slug,source_url:u.href,tags:[]});
+      }
+    }
+    for(const x of Object.values(v))if(x&&typeof x==="object")walk(x,d+1);
+  };
+  for(const p of payloads)walk(p);
+  const seen=new Set();return found.filter(x=>!seen.has(x.source_url)&&seen.add(x.source_url)).slice(0,100);
+}
+
 async function parseHtmlCatalog(response, source, baseOverride) {
   let selectors;
   try { selectors = JSON.parse(source.html_selectors_json || "{}"); } catch { selectors = {}; }
@@ -725,9 +757,10 @@ function extractSitemapLocations(xml, base, hosts) {
 
 async function collectSitemapBatch(env, source) {
   const hosts = parseJsonArray(source.feed_hosts_json);
-  const state = await env.DB.prepare("SELECT sitemap_urls_json,next_index FROM source_sitemap_state WHERE source_slug=?").bind(source.slug).first();
+  const state = await env.DB.prepare("SELECT sitemap_urls_json,next_index,updated_at FROM source_sitemap_state WHERE source_slug=?").bind(source.slug).first();
   let sitemapUrls = state?.sitemap_urls_json ? parseJsonArray(state.sitemap_urls_json) : [];
-  if (!sitemapUrls.length) {
+  const sitemapAge = state?.updated_at ? Date.now() - new Date(state.updated_at.replace(" ", "T") + "Z").getTime() : Infinity;
+  if (!sitemapUrls.length || !Number.isFinite(sitemapAge) || sitemapAge > 86400000) {
     for (const sitemapUrl of await discoverSitemapUrls(source)) {
       try {
         const response = await fetchAllowlisted(sitemapUrl, hosts, { Accept: "application/xml,text/xml,*/*;q=0.8" });
@@ -806,6 +839,7 @@ async function collectFeeds(env) {
         let selectors = {};
         try { selectors = JSON.parse(source.html_selectors_json || "{}"); } catch {}
         const configuredUrls = Array.isArray(selectors.catalog_urls) ? selectors.catalog_urls : [];
+        const configuredJsonUrls = Array.isArray(selectors.json_urls) ? selectors.json_urls : [];
         const feedUrls = [...new Set([feedUrl.href, ...configuredUrls.map((value) => safeHttpsUrl(value)?.href).filter(Boolean)])]
           .filter((value) => { const parsed = safeHttpsUrl(value); return parsed && hostAllowed(parsed, feedHosts); });
         const crawlState = await env.DB.prepare("SELECT next_page_url FROM source_crawl_state WHERE source_slug=?").bind(source.slug).first();
@@ -823,7 +857,8 @@ async function collectFeeds(env) {
             if (feedLength > 5_000_000) break;
             const body = await response.text();
             if (body.length > 5_000_000) break;
-            const pageItems = await parseHtmlCatalog(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), source, pageUrl);
+            const jsonItems = parseJsonCatalog(body, source, pageUrl);
+            const pageItems = jsonItems.length ? jsonItems : await parseHtmlCatalog(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), source, pageUrl);
             items.push(...pageItems.map((item) => ({ ...item, cover_source_slug: source.slug,
               play_url: (source.kind === "online" || source.kind === "retro") ? (item.source_url || null) : null,
               embed_allowed: false, downloads: [] })));
@@ -837,6 +872,12 @@ async function collectFeeds(env) {
         await env.DB.prepare(`INSERT INTO source_crawl_state(source_slug,next_page_url,updated_at) VALUES (?,?,CURRENT_TIMESTAMP)
           ON CONFLICT(source_slug) DO UPDATE SET next_page_url=excluded.next_page_url,updated_at=CURRENT_TIMESTAMP`)
           .bind(source.slug, JSON.stringify(cursors)).run();
+        for (const rawJsonUrl of configuredJsonUrls) {
+          const jsonUrl = safeHttpsUrl(rawJsonUrl);
+          if (!jsonUrl || !hostAllowed(jsonUrl, feedHosts)) continue;
+          const jsonResponse = await fetchAllowlisted(jsonUrl.href, feedHosts, { Accept: "application/json,text/plain,*/*;q=0.8" });
+          if (jsonResponse.ok) { const jsonBody = await jsonResponse.text(); if (jsonBody.length <= 5000000) items.push(...parseJsonCatalog(jsonBody, source, jsonUrl.href)); }
+        }
       } else {
         const response = await fetchAllowlisted(feedUrl.href, feedHosts, { Accept: "text/html,application/xhtml+xml,application/json,application/rss+xml,application/xml,text/xml;q=0.9" });
         if (!response.ok) continue;
@@ -845,8 +886,7 @@ async function collectFeeds(env) {
         const body = await response.text();
         if (body.length > 5_000_000) continue;
         if (source.feed_format === "json") {
-          const data = JSON.parse(body);
-          items = Array.isArray(data) ? data : (Array.isArray(data.items) ? data.items : []);
+          items = parseJsonCatalog(body, source, feedUrl.href);
         } else if (source.feed_format === "rss") {
           items = parseRss(body, source.slug);
         }
