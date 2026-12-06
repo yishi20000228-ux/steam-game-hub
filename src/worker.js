@@ -503,7 +503,7 @@ async function parseHtmlCatalog(response, source, baseOverride) {
             const ignored = /^(登录|注册|首页|更多|下一页|上一页|下载|播放|搜索)$/i.test(title);
             if (title.length >= 2 && title.length <= 180 && !ignored && url &&
                 hostAllowed(url, hosts) && path !== "/" &&
-                (current.cover_url || /game|detail|item|play|show|\d{3,}/i.test(path))) {
+                (current.cover_url || /(?:game|games|detail|item|play|show|archives|article|post|content)(?:[\/_-]|$)|\/\d{3,}(?:\/|\.|$)|[?&](?:id|gid|game_id)=/i.test(path + url.search))) {
               records.push({ ...current, title });
             }
             current = null;
@@ -689,7 +689,7 @@ async function discoverSitemapUrls(source) {
   const hosts = parseJsonArray(source.feed_hosts_json);
   const base = safeHttpsUrl(source.homepage);
   if (!base) return [];
-  const candidates = [new URL("/robots.txt", base).href, new URL("/sitemap.xml", base).href, new URL("/sitemap_index.xml", base).href];
+  const candidates = [new URL("/robots.txt", base).href, new URL("/sitemap.xml", base).href, new URL("/sitemap_index.xml", base).href, new URL("/sitemap-index.xml", base).href, new URL("/sitemap/games?crawl=true", base).href];
   const found = [];
   for (const candidate of candidates) {
     try {
@@ -732,11 +732,24 @@ async function collectSitemapBatch(env, source) {
         if (body.length > 2_000_000) continue;
         const locations = extractSitemapLocations(body, sitemapUrl, hosts);
         if (/<sitemapindex\b/i.test(body)) {
-          for (const child of locations.slice(0, 5)) {
-            const childResponse = await fetchAllowlisted(child, hosts, { Accept: "application/xml,text/xml,*/*;q=0.8" });
-            if (!childResponse.ok) continue;
-            const childBody = await childResponse.text();
-            if (childBody.length <= 2_000_000) sitemapUrls.push(...extractSitemapLocations(childBody, child, hosts));
+          // 大型站点会把游戏目录拆成很多子 sitemap，递归读取而非只抓前几个。
+          for (const child of locations.slice(0, 30)) {
+            try {
+              const childResponse = await fetchAllowlisted(child, hosts, { Accept: "application/xml,text/xml,*/*;q=0.8" });
+              if (!childResponse.ok) continue;
+              const childBody = await childResponse.text();
+              if (childBody.length > 2_000_000) continue;
+              const childLocations = extractSitemapLocations(childBody, child, hosts);
+              if (/<sitemapindex\b/i.test(childBody)) {
+                for (const grandchild of childLocations.slice(0, 10)) {
+                  const grandResponse = await fetchAllowlisted(grandchild, hosts, { Accept: "application/xml,text/xml,*/*;q=0.8" });
+                  if (!grandResponse.ok) continue;
+                  const grandBody = await grandResponse.text();
+                  if (grandBody.length <= 2_000_000) sitemapUrls.push(...extractSitemapLocations(grandBody, grandchild, hosts));
+                }
+              } else sitemapUrls.push(...childLocations);
+            } catch (error) { console.warn("Sitemap child failed:", source.slug, error.message); }
+            if (sitemapUrls.length >= 10000) break;
           }
         } else sitemapUrls.push(...locations);
       } catch (error) { console.warn("Sitemap read failed:", source.slug, error.message); }
@@ -746,7 +759,7 @@ async function collectSitemapBatch(env, source) {
   }
   if (!sitemapUrls.length) return { items: [], nextIndex: 0, discovered: 0 };
   const start = Number(state?.next_index || 0) % sitemapUrls.length;
-  const batch = sitemapUrls.slice(start, start + 5);
+  const batch = sitemapUrls.slice(start, start + 20);
   const items = [];
   for (const pageUrl of batch) {
     try {
