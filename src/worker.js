@@ -712,12 +712,12 @@ async function findNextCatalogPage(body, source, currentUrl) {
           return pageParam !== null && candidateParam !== null &&
             Number.isFinite(Number(pageParam)) && Number(candidateParam) === Number(pageParam) + 1;
         });
-        const currentPathPage = currentPageUrl.pathname.match(/\\/page\\/(\\d+)\\/?$/i);
-        const candidatePathPage = url?.pathname.match(/\\/page\\/(\\d+)\\/?$/i);
+        const currentPathPage = currentPageUrl.pathname.match(/\/page\/(\d+)\/?$/i);
+        const candidatePathPage = url?.pathname.match(/\/page\/(\d+)\/?$/i);
         const isSequentialPathPage = !!currentPathPage && !!candidatePathPage &&
           Number(candidatePathPage[1]) === Number(currentPathPage[1]) + 1;
         const isSequentialPage = isSequentialQueryPage || isSequentialPathPage;
-        const isNext = isSequentialPage || current.rel.split(/\\s+/).includes("next") ||
+        const isNext = isSequentialPage || current.rel.split(/\s+/).includes("next") ||
           /(^|\\s)(next|next-page|pagination-next|older)(\\s|$)/.test(current.cls) ||
           /下一页|下页|next|older posts/i.test(current.label);
         if (isNext && url && hostAllowed(url, hosts) && url.href !== currentUrl) nextUrl = url.href;
