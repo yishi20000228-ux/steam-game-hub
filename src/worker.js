@@ -440,9 +440,9 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
   if (steam) hosts = ["store.steampowered.com", "steamstatic.com"];
   else {
     if (!/^[a-z0-9-]{1,60}$/.test(slug || "")) return text("资源站标识无效", 400);
-    const source = await env.DB.prepare("SELECT slug,enabled,feed_hosts_json,image_hosts_json,download_hosts_json FROM sources WHERE slug=?").bind(slug).first();
+    const source = await env.DB.prepare("SELECT slug,enabled,feed_hosts_json,image_hosts_json,download_hosts_json,proxy_hosts_json FROM sources WHERE slug=?").bind(slug).first();
     if (!source || !source.enabled) return text("资源站不存在或已停用", 404);
-    hosts = [...new Set([...parseJsonArray(source.feed_hosts_json), ...parseJsonArray(source.image_hosts_json), ...parseJsonArray(source.download_hosts_json)])];
+    hosts = [...new Set([...parseJsonArray(source.feed_hosts_json), ...parseJsonArray(source.image_hosts_json), ...parseJsonArray(source.download_hosts_json), ...parseJsonArray(source.proxy_hosts_json)])];
   }
   if (!target || !hostAllowed(target, hosts)) return text("目标域名不在该来源的代理白名单中", 403);
 
@@ -604,6 +604,7 @@ async function upsertSource(env, s) {
   const imageHosts = [...new Set((s.image_hosts || [homepage.hostname]).map(x => String(x).toLowerCase().trim()).filter(Boolean))];
   const downloadHosts = [...new Set((s.download_hosts || []).map(x => String(x).toLowerCase().trim()).filter(Boolean))];
   const feedHosts = [...new Set((s.feed_hosts || [homepage.hostname]).map(x => String(x).toLowerCase().trim()).filter(Boolean))];
+  const proxyHosts = [...new Set((s.proxy_hosts || []).map(x => String(x).toLowerCase().trim()).filter(x => /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(x)))];
   const feedUrl = s.feed_url ? safeHttpsUrl(s.feed_url) : null;
   if (s.feed_url && (!feedUrl || !hostAllowed(feedUrl, feedHosts))) throw new Error(`来源 ${slug} 的 feed_url 不在 feed_hosts 白名单中`);
   const referer = s.request_referer ? safeHttpsUrl(s.request_referer) : null;
@@ -613,15 +614,15 @@ async function upsertSource(env, s) {
   const format = ["rss", "json", "html"].includes(s.feed_format) ? s.feed_format : null;
   if (feedUrl && !format) throw new Error(`来源 ${slug} 设置 feed_url 时，feed_format 必须是 json、rss 或 html`);
   const htmlSelectors = s.html_selectors && typeof s.html_selectors === "object" ? s.html_selectors : {};
-  await env.DB.prepare(`INSERT INTO sources (slug,name,homepage,kind,enabled,feed_url,feed_format,html_selectors_json,download_links_authorized,feed_hosts_json,image_hosts_json,image_referer,download_hosts_json,request_referer,updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
+  await env.DB.prepare(`INSERT INTO sources (slug,name,homepage,kind,enabled,feed_url,feed_format,html_selectors_json,download_links_authorized,feed_hosts_json,image_hosts_json,image_referer,download_hosts_json,proxy_hosts_json,request_referer,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
     ON CONFLICT(slug) DO UPDATE SET name=excluded.name, homepage=excluded.homepage, kind=excluded.kind, enabled=excluded.enabled,
     feed_url=excluded.feed_url, feed_format=excluded.feed_format, html_selectors_json=excluded.html_selectors_json,
     download_links_authorized=excluded.download_links_authorized, feed_hosts_json=excluded.feed_hosts_json,
-    image_hosts_json=excluded.image_hosts_json, image_referer=excluded.image_referer, download_hosts_json=excluded.download_hosts_json, request_referer=excluded.request_referer, updated_at=CURRENT_TIMESTAMP`)
+    image_hosts_json=excluded.image_hosts_json, image_referer=excluded.image_referer, download_hosts_json=excluded.download_hosts_json, proxy_hosts_json=excluded.proxy_hosts_json, request_referer=excluded.request_referer, updated_at=CURRENT_TIMESTAMP`)
     .bind(slug, cleanString(s.name, 100) || slug, homepage.href, cleanString(s.kind, 20) || "pc", s.enabled ? 1 : 0,
       feedUrl?.href || null, format, JSON.stringify(htmlSelectors), s.download_links_authorized ? 1 : 0,
-      JSON.stringify(feedHosts), JSON.stringify(imageHosts), imageReferer?.href || null, JSON.stringify(downloadHosts), referer?.href || null).run();
+      JSON.stringify(feedHosts), JSON.stringify(imageHosts), imageReferer?.href || null, JSON.stringify(downloadHosts), JSON.stringify(proxyHosts), referer?.href || null).run();
 }
 
 async function importGames(env, items) {
@@ -775,6 +776,9 @@ async function ensureDatabaseSchema(request, env) {
   for (const statement of statements) {
     await env.DB.prepare(statement).run();
   }
+  // Existing D1 databases receive the per-source game runtime allowlist without a manual migration.
+  try { await env.DB.prepare("ALTER TABLE sources ADD COLUMN proxy_hosts_json TEXT NOT NULL DEFAULT '[]'").run(); }
+  catch (error) { if (!/duplicate column name/i.test(String(error?.message || error))) throw error; }
 }
 
 async function adminImport(request, env) {
