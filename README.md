@@ -280,7 +280,7 @@ IGDB 凭据来自 Twitch Developer Console；SteamGridDB Key 可在 SteamGridDB 
 
 ## Proxy diagnostics and mainland access
 
-- Run `GET /api/proxy/check?source=poki` (replace `poki` with a configured source slug) after deploying to test which configured source domains the Worker can reach. `reachable` means an HTTP response was received; it does not prove that the game itself can start.
+- Run `GET /api/proxy/check?source=poki` (replace `poki` with a configured source slug) after deploying to test which configured source domains the Worker can reach. Use `GET /api/proxy/check?source=steam` to probe the Steam Store, Web API, Community, Help Center and Windows installer CDN from the Worker. `reachable` means an HTTP response was received; it does not prove that the game itself can start.
 - Poki's official HTML5 SDK is hosted at `game-cdn.poki.com`; game artwork is served from `poki-cdn.com`. CrazyGames documents game build origins under `*.game-files.crazygames.com` and its SDK under `sdk.crazygames.com`. These domains are explicitly configured for proxy routing.
 - For better reachability from mainland China, attach a domain you own to the Worker through Cloudflare Workers > Settings > Domains & Routes, then test from the target networks. A custom domain may improve accessibility but is not a guarantee. Cloudflare China Network requires Enterprise, ICP-related compliance and partner onboarding; a Free `workers.dev` deployment cannot guarantee mainland connectivity.
 - Steam Store pages and metadata can be browsed through the Store proxy where Steam accepts the Worker request. Steam client/depot downloads still require Steam's authenticated CDN entitlement and are not provided by this public web proxy.
