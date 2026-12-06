@@ -591,7 +591,7 @@ function parseJsonCatalog(body, source, base) {
   const found=[], visited=new Set();
   const titleKeys=["title","name","game_name","gameName","app_name","appName","displayName","post_title"];
   const urlKeys=["url","link","href","source_url","sourceUrl","detail","detail_url","detailUrl","permalink","canonical_url","canonicalUrl","game_url","gameUrl"];
-  const imageKeys=["cover","cover_url","coverUrl","image","image_url","imageUrl","thumbnail","thumbnail_url","thumbnailUrl","thumb","icon","poster","source_url"];
+  const imageKeys=["cover","cover_url","coverUrl","image","image_url","imageUrl","thumbnail","thumbnail_url","thumbnailUrl","thumb","icon","poster"];
   const descKeys=["description","summary","excerpt","intro","desc"];
   const get=(o,keys)=>{
     for(const k of keys){
@@ -635,31 +635,32 @@ function parseJsonCatalog(body, source, base) {
 async function discoverJsonApiUrls(html, base, hosts) {
   const candidates = new Set();
   const add = (raw) => {
-    const value = String(raw || "").replace(/\\u002F/gi, "/").replace(/\\\//g, "/").replace(/&amp;/g, "&");
+    const value = String(raw || "").replace(/\u002F/gi, "/").replace(/\\\//g, "/").replace(/&amp;/g, "&");
     if (!value || value.length > 500) return;
     const url = safeHttpsUrl(absoluteUrl(value, base));
     if (!url || !hostAllowed(url, hosts)) return;
-    if (/\\.(?:js|css|png|jpe?g|webp|svg|woff2?)(?:$|\\?)/i.test(url.pathname)) return;
-    if (/\\/api\\/|\\/graphql(?:\\/|$)|\\/wp-json\\/|\\/ajax\\/|\\.json(?:$|\\?)/i.test(url.pathname)) candidates.add(url.href);
+    if (/\.(?:js|css|png|jpe?g|webp|svg|woff2?)(?:$|\?)/i.test(url.pathname)) return;
+    if (/\/api\/|\/graphql(?:\/|$)|\/wp-json\/|\/ajax\/|\.json(?:$|\?)/i.test(url.pathname)) candidates.add(url.href);
   };
-  for (const match of String(html).matchAll(/<script\\b[^>]*\\bsrc=["']([^"']+)["'][^>]*>/gi)) {
+  let scriptsRead = 0;
+  for (const match of String(html).matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi)) {
+    if (scriptsRead >= 3 || candidates.size >= 6) break;
     const scriptUrl = safeHttpsUrl(absoluteUrl(match[1], base));
-    if (scriptUrl && hostAllowed(scriptUrl, hosts) && candidates.size < 20) {
-      try {
-        const response = await fetchAllowlisted(scriptUrl.href, hosts, { Accept: "application/javascript,text/javascript,*/*;q=0.5" });
-        if (response.ok) {
-          const js = await response.text();
-          if (js.length <= 2_000_000) {
-            for (const m of js.matchAll(/["']((?:https?:)?\\/\\/[^"'\\s]+|\\/[^"'\\s]{1,240})["']/g)) add(m[1]);
-          }
+    if (!scriptUrl || !hostAllowed(scriptUrl, hosts)) continue;
+    scriptsRead++;
+    try {
+      const response = await fetchAllowlisted(scriptUrl.href, hosts, { Accept: "application/javascript,text/javascript,*/*;q=0.5" });
+      if (response.ok) {
+        const js = await response.text();
+        if (js.length <= 1_000_000) {
+          for (const m of js.matchAll(/["']((?:https?:)?\/\/[^"'\s]+|\/[^"'\s]{1,240})["']/g)) add(m[1]);
         }
-      } catch {}
-    }
+      }
+    } catch {}
   }
-  for (const m of String(html).matchAll(/["']((?:https?:)?\\/\\/[^"'\\s]+|\\/[^"'\\s]{1,240})["']/g)) add(m[1]);
+  for (const m of String(html).matchAll(/["']((?:https?:)?\/\/[^"'\s]+|\/[^"'\s]{1,240})["']/g)) add(m[1]);
   return [...candidates].slice(0, 6);
 }
-
 async function parseHtmlCatalog(response, source, baseOverride) {
   let selectors;
   try { selectors = JSON.parse(source.html_selectors_json || "{}"); } catch { selectors = {}; }
@@ -1043,6 +1044,7 @@ async function collectFeeds(env, onlySourceSlug = null) {
         // Reserve room for sitemap detail pages; otherwise a full catalog batch starves sitemap URLs forever.
         const catalogBatchLimit = source.slug === "xkkgame" ? 300 : 72;
         let discoveredApiUrls = [];
+        let apiDiscoveryAttempted = false;
         let processedCatalogs = 0;
         while (processedCatalogs < feedUrls.length && items.length < catalogBatchLimit) {
           const catalogUrl = feedUrls[catalogIndex];
@@ -1056,7 +1058,7 @@ async function collectFeeds(env, onlySourceSlug = null) {
             if (feedLength > 5_000_000) break;
             const body = await response.text();
             if (body.length > 5_000_000) break;
-            if (pageIndex === 0) discoveredApiUrls = await discoverJsonApiUrls(body, pageUrl, feedHosts);
+            if (!apiDiscoveryAttempted) { discoveredApiUrls = await discoverJsonApiUrls(body, pageUrl, feedHosts); apiDiscoveryAttempted = true; }
             const jsonItems = parseJsonCatalog(body, source, pageUrl);
             const pageItems = jsonItems.length ? jsonItems : await parseHtmlCatalog(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), source, pageUrl);
             items.push(...pageItems.map((item) => ({ ...item, catalog_url: catalogUrl, game_type: inferGamePlatforms(item, source.slug, catalogUrl).includes("mobile") ? "mobile" : item.game_type, cover_source_slug: source.slug,
