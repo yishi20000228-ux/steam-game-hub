@@ -159,7 +159,9 @@ async function searchGames(request, env, ctx) {
   const whereSql = where.join(" AND ");
   const count = await env.DB.prepare(`SELECT COUNT(*) AS total FROM games g WHERE ${whereSql}`).bind(...binds).first();
   const stmt = env.DB.prepare(`
-    SELECT g.id, g.slug, g.title, g.title_en, g.description, g.cover_url, g.category, g.game_type,
+    SELECT g.id, g.slug, g.title, g.title_en, g.description, g.cover_url, g.category,
+      CASE WHEN EXISTS (SELECT 1 FROM game_platforms pm WHERE pm.game_id=g.id AND pm.platform='mobile') THEN 'mobile' ELSE g.game_type END AS game_type,
+      (SELECT GROUP_CONCAT(gp.platform, '|') FROM game_platforms gp WHERE gp.game_id=g.id) AS platforms,
       g.play_url, g.embed_allowed, g.updated_at,
       (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags,
       (SELECT GROUP_CONCAT(DISTINCT s.name) FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1) AS source_names,
@@ -174,6 +176,7 @@ async function searchGames(request, env, ctx) {
     ...row,
     cover: row.cover_url ? `/api/image/${row.id}` : null,
     tags: row.tags ? row.tags.split("|").filter(Boolean) : [],
+    platforms: row.platforms ? row.platforms.split("|").filter(Boolean) : [],
     sources: row.source_names ? row.source_names.split(",").filter(Boolean) : [],
     source_links: row.source_links ? row.source_links.split("|||").map((entry) => { const i = entry.indexOf("::"); return i > 0 ? { name: entry.slice(0, i), url: entry.slice(i + 2) } : null; }).filter(Boolean) : [],
     first_download_id: row.first_download_id || null,
@@ -211,6 +214,9 @@ async function getGame(slug, env) {
     FROM games g WHERE g.slug=? AND g.status='published'
   `).bind(slug).first();
   if (!row) return json({ error: "游戏不存在" }, 404);
+  const platformRows = await env.DB.prepare("SELECT platform FROM game_platforms WHERE game_id=?").bind(row.id).all();
+  const platforms = (platformRows.results || []).map((entry) => entry.platform);
+  if (platforms.includes("mobile")) row.game_type = "mobile";
   const sourceRows = await env.DB.prepare(`SELECT s.name, s.slug, s.kind, s.homepage, s.feed_hosts_json, s.image_hosts_json, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1 ORDER BY s.name`).bind(row.id).all();
   const downloadRows = await env.DB.prepare(`SELECT d.id, d.file_name, d.mime_type, d.size_bytes, s.name AS source_name FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all();
   // On-demand metadata enrichment: read up to two real source detail pages when the catalog record lacks a description or cover.
@@ -238,7 +244,7 @@ async function getGame(slug, env) {
       } catch (error) { console.warn(`Game metadata lookup failed for ${source.slug}:`, error.message); }
     }
   }
-  return json({ ...row, description, cover_url: coverUrl, cover: row.cover_url ? `/api/image/${row.id}` : coverUrl, tags: row.tags ? row.tags.split("|").filter(Boolean) : [], sources: sourceRows.results || [], downloads: downloadRows.results || [] });
+  return json({ ...row, platforms, description, cover_url: coverUrl, cover: row.cover_url ? `/api/image/${row.id}` : coverUrl, tags: row.tags ? row.tags.split("|").filter(Boolean) : [], sources: sourceRows.results || [], downloads: downloadRows.results || [] });
 }
 
 async function fetchAllowlisted(url, hosts, headers, maxRedirects = 4) {
