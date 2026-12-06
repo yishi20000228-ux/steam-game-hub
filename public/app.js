@@ -6,7 +6,7 @@
   const apiStatus = $("api-status");
   const playDialog = $("play-dialog"), playFrame = $("play-frame");
   const popularTags = ["动作", "RPG", "射击", "冒险", "模拟", "经营", "休闲", "怀旧", "在线小游戏", "开放世界"];
-  let page = 1, total = 0, activeTag = "", debounceTimer = null, sourceCatalog = [];
+  let page = 1, total = 0, activeTag = "", debounceTimer = null, sourceCatalog = [], liveRefreshScheduled = false;
 
   function escapeHtml(value) {
     return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -83,6 +83,10 @@
       const pages = Math.max(1, Math.ceil(total / Number(data.limit || 24)));
       pagination.hidden = pages <= 1;
       $("page-label").textContent = `第 ${page} / ${pages} 页`;
+      if (!liveRefreshScheduled) {
+        liveRefreshScheduled = true;
+        window.setTimeout(() => loadResults(), 30000);
+      }
       $("prev-page").disabled = page <= 1;
       $("next-page").disabled = page >= pages;
       grid.querySelectorAll("[data-tag]").forEach((button) => button.addEventListener("click", () => {
