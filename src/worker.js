@@ -1034,6 +1034,51 @@ async function ensureCatalogSeed(request, env) {
   catch (error) { catalogInitialization = null; throw error; }
 }
 
+async function proxyDiagnostics(request, env) {
+  await ensureCatalogSeed(request, env);
+  const url = new URL(request.url);
+  const slug = cleanString(url.searchParams.get("source"), 60).toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]{0,59}$/.test(slug)) return json({ error: "请提供有效的 source 参数" }, 400);
+  const source = await env.DB.prepare("SELECT slug,name,homepage,feed_hosts_json,image_hosts_json,download_hosts_json,proxy_hosts_json FROM sources WHERE slug=? AND enabled=1").bind(slug).first();
+  if (!source) return json({ error: "资源站不存在或已停用" }, 404);
+  const homepage = safeHttpsUrl(source.homepage);
+  const configured = [
+    ...(homepage ? [homepage.hostname] : []),
+    ...parseJsonArray(source.feed_hosts_json),
+    ...parseJsonArray(source.image_hosts_json),
+    ...parseJsonArray(source.download_hosts_json),
+    ...parseJsonArray(source.proxy_hosts_json)
+  ];
+  const hosts = [...new Set(configured.map((host) => String(host).toLowerCase().trim()).filter((host) => /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(host)))].slice(0, 12);
+  const checks = await Promise.all(hosts.map(async (host) => {
+    const target = safeHttpsUrl("https://" + host + "/");
+    if (!target) return { host, reachable: false, error: "invalid or private host" };
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort("probe timeout"), 5000);
+    try {
+      const response = await fetch(target.href, {
+        method: "HEAD",
+        redirect: "manual",
+        signal: controller.signal,
+        headers: { "User-Agent": "SteamGameHub-ProxyDiagnostics/1.0", "Accept": "*/*" }
+      });
+      try { await response.body?.cancel(); } catch {}
+      return { host, reachable: true, http_status: response.status };
+    } catch (error) {
+      return { host, reachable: false, error: cleanString(error?.message || String(error), 180) };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }));
+  return json({
+    source: { slug: source.slug, name: source.name },
+    checked_at: new Date().toISOString(),
+    proxy_hosts: parseJsonArray(source.proxy_hosts_json),
+    checks,
+    note: "reachable 表示 Worker 能收到该域名的 HTTP 响应，不等于游戏已成功启动；游戏帧、API、WebSocket 和下载仍需在浏览器中逐项验证。"
+  }, 200, { "cache-control": "no-store" });
+}
+
 async function adminCollect(request, env) {
   if (!env.ADMIN_TOKEN) return json({ error: "尚未配置 ADMIN_TOKEN 密钥" }, 503);
   const auth = request.headers.get("authorization") || "";
@@ -1916,6 +1961,7 @@ export default {
         const rows = await env.DB.prepare("SELECT slug,name,homepage,kind,enabled FROM sources ORDER BY kind,name").all();
         return json({ items: rows.results || [] });
       }
+      if (url.pathname === "/api/proxy/check" && request.method === "GET") return proxyDiagnostics(request, env);
       if (url.pathname === "/api/metadata/status" && request.method === "GET") {
         await ensureCatalogSeed(request, env);
         const row = await env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN description='' THEN 1 ELSE 0 END) AS missing_description,SUM(CASE WHEN cover_url IS NULL THEN 1 ELSE 0 END) AS missing_cover,SUM(CASE WHEN NOT EXISTS (SELECT 1 FROM game_tags gt WHERE gt.game_id=games.id) THEN 1 ELSE 0 END) AS missing_tags FROM games WHERE status='published'").first();
