@@ -65,7 +65,7 @@ async function getSource(env, slug) {
   return env.DB.prepare("SELECT * FROM sources WHERE slug = ? AND enabled IN (0,1)").bind(slug).first();
 }
 
-async function scheduleLiveCollection(env, ctx) {
+async function scheduleLiveCollection(env, ctx, { background = true } = {}) {
   // One source per invocation keeps the crawl inside the Worker background execution window.
   // Oldest/never-crawled source is selected first, so all enabled sources rotate fairly.
   const lease = await env.DB.prepare(`
@@ -79,7 +79,7 @@ async function scheduleLiveCollection(env, ctx) {
     RETURNING id
   `).first();
   if (!lease) return false;
-  ctx.waitUntil((async () => {
+  const runCollection = async () => {
     try {
       const source = await env.DB.prepare(`
         SELECT s.slug FROM sources s
@@ -89,7 +89,7 @@ async function scheduleLiveCollection(env, ctx) {
         LIMIT 1
       `).first();
       if (!source?.slug) return;
-      // Mark the source before network work so a timed-out isolate cannot starve the rotation.
+      // Persist the start before network work so timed-out crawls cannot starve rotation.
       await env.DB.prepare("INSERT INTO source_collection_stats(source_slug,last_run_at,last_status) VALUES (?,CURRENT_TIMESTAMP,'running') ON CONFLICT(source_slug) DO UPDATE SET last_run_at=CURRENT_TIMESTAMP,last_status='running',last_error=NULL").bind(source.slug).run();
       const result = await collectFeeds(env, source.slug);
       console.log("Rotating source collection complete", { source: source.slug, ...result });
@@ -98,7 +98,9 @@ async function scheduleLiveCollection(env, ctx) {
     } finally {
       await env.DB.prepare("UPDATE collection_control SET locked_until=CURRENT_TIMESTAMP WHERE id=1").run();
     }
-  })());
+  };
+  if (background) ctx.waitUntil(runCollection());
+  else await runCollection();
   return true;
 }
 
@@ -1042,7 +1044,7 @@ export default {
       // 每分钟轮转一个资源站，完整目录通过持久化分页游标逐批扫完。
       const seedRequest = new Request("https://steam-game-hub.internal/");
       await ensureCatalogSeed(seedRequest, env);
-      await scheduleLiveCollection(env, ctx);
+      await scheduleLiveCollection(env, ctx, { background: false });
     })().catch((error) => {
       console.error("Scheduled collection dispatch failed:", error?.stack || error);
     }));
