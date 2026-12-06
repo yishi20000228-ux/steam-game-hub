@@ -56,7 +56,7 @@
       const downloadSources = sources.filter(source => !["online", "retro"].includes(source.kind));
       const authorized = Array.isArray(game.downloads) ? game.downloads : [];
       const isOnline = ["online", "retro"].includes(game.game_type) || playSources.length > 0;
-      const routesCount = sources.length + authorized.length;
+      const routesCount = sources.length + authorized.length + (game.play_url && /^\/arcade\/[a-z0-9-]+\/index\.html$/i.test(game.play_url) ? 1 : 0);
       const fallbackCover = generatedCover(game);
       const cover = game.cover
         ? `<img class="detail-poster-image" src="${esc(game.cover)}" alt="${esc(game.title)}" fetchpriority="high" decoding="async" onerror="this.remove();this.parentElement.querySelector('.detail-poster-fallback').hidden=false">${fallbackCover.replace('class="detail-poster-fallback','class="detail-poster-fallback').replace('role="img"','hidden="hidden" role="img')}`
