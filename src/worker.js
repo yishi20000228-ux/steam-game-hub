@@ -21,9 +21,10 @@ function safeHttpsUrl(value, allowHttp = false) {
     const u = new URL(String(value));
     if (u.protocol !== "https:" && !(allowHttp && u.protocol === "http:")) return null;
     if (u.username || u.password) return null;
-    const host = u.hostname.toLowerCase();
-    if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) return null;
-    if (/^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) return null;
+    const host = u.hostname.toLowerCase().replace(/\.$/, "");
+    if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".home.arpa")) return null;
+    // Reject IP literals and alternate numeric IP spellings to reduce SSRF exposure.
+    if (host.includes(":") || /^(?:0x[0-9a-f]+|\d+)(?:\.(?:0x[0-9a-f]+|\d+))*$/i.test(host)) return null;
     return u;
   } catch { return null; }
 }
@@ -448,10 +449,10 @@ function appendProxyCookies(outputHeaders, upstreamHeaders, targetHost, proxyPat
     if (rewritten) outputHeaders.append("Set-Cookie", rewritten);
   }
 }
-function originalPageFromReferer(request, requestUrl, slug, hosts, fallbackUrl) {
+function originalPageFromReferer(request, requestUrl, proxyPath, hosts, fallbackUrl) {
   try {
     const referer = new URL(request.headers.get("referer") || "");
-    if (referer.origin === requestUrl.origin && referer.pathname === "/api/source-proxy/" + slug) {
+    if (referer.origin === requestUrl.origin && referer.pathname === proxyPath) {
       const raw = referer.searchParams.get("url");
       const page = proxyTargetUrl(raw, true);
       if (page && hostAllowed(page, hosts)) return page;
@@ -508,6 +509,181 @@ async function proxyWebSocket(request, target, hosts, headers) {
   return new Response(null, { status: 101, webSocket: client, headers: responseHeaders });
 }
 
+function sourceProxyBrowserBootstrap(config) {
+  const hosts = config.hosts || [];
+  const base = config.base;
+  const slug = config.slug;
+  const proxyPath = slug === "steam" ? "/api/steam/page" : "/api/source-proxy/" + encodeURIComponent(slug);
+  const allowed = (value) => {
+    try {
+      const target = new URL(value, base);
+      return ["http:", "https:", "ws:", "wss:"].includes(target.protocol) &&
+        hosts.some((host) => target.hostname === host || target.hostname.endsWith("." + host));
+    } catch { return false; }
+  };
+  const toHttpUrl = (value) => {
+    const target = new URL(value, base);
+    if (target.protocol === "ws:") target.protocol = "http:";
+    if (target.protocol === "wss:") target.protocol = "https:";
+    return target.href;
+  };
+  const route = (value) => proxyPath + "?url=" + encodeURIComponent(toHttpUrl(value));
+  const cookiePrefix = (domain) => {
+    let hash = 2166136261;
+    for (const char of String(domain).toLowerCase()) {
+      hash ^= char.charCodeAt(0);
+      hash = Math.imul(hash, 16777619);
+    }
+    return "__sgh_" + (hash >>> 0).toString(16) + "__";
+  };
+  const hostScopes = (hostname) => {
+    const parts = String(hostname).toLowerCase().split(".").filter(Boolean);
+    const scopes = [];
+    for (let i = 0; i < parts.length - 1; i++) scopes.push(parts.slice(i).join("."));
+    return scopes;
+  };
+  // Keep upstream cookies in the browser, but namespace them by the original host.
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");
+    if (descriptor && descriptor.get && descriptor.set && !window.__steamGameHubCookieProxy) {
+      const scopes = hostScopes(new URL(base).hostname);
+      Object.defineProperty(Document.prototype, "cookie", {
+        configurable: true,
+        enumerable: descriptor.enumerable,
+        get() {
+          const raw = descriptor.get.call(this);
+          return raw.split(/;\s*/).map((part) => {
+            const index = part.indexOf("=");
+            if (index <= 0) return "";
+            const name = part.slice(0, index);
+            const scope = scopes.find((domain) => name.startsWith(cookiePrefix(domain)));
+            return scope ? name.slice(cookiePrefix(scope).length) + part.slice(index) : "";
+          }).filter(Boolean).join("; ");
+        },
+        set(value) {
+          const parts = String(value).split(";");
+          const pair = parts.shift() || "";
+          const index = pair.indexOf("=");
+          if (index <= 0) return descriptor.set.call(this, value);
+          let domain = new URL(base).hostname.toLowerCase();
+          const attributes = [];
+          for (const raw of parts) {
+            const item = raw.trim();
+            if (!item) continue;
+            const split = item.indexOf("=");
+            const key = (split < 0 ? item : item.slice(0, split)).trim().toLowerCase();
+            const val = split < 0 ? "" : item.slice(split + 1).trim();
+            if (key === "domain") {
+              const candidate = val.replace(/^\./, "").toLowerCase();
+              if (!candidate || !(domain === candidate || domain.endsWith("." + candidate)) || !hosts.some((host) => candidate === host || candidate.endsWith("." + host))) return;
+              domain = candidate;
+            } else if (key !== "path") attributes.push(item);
+          }
+          attributes.push("Path=" + proxyPath);
+          if (!attributes.some((item) => /^secure$/i.test(item))) attributes.push("Secure");
+          descriptor.set.call(this, cookiePrefix(domain) + pair.slice(0, index) + pair.slice(index) + "; " + attributes.join("; "));
+        }
+      });
+      window.__steamGameHubCookieProxy = true;
+    }
+  } catch {}
+  const originalFetch = window.fetch;
+  window.fetch = function(input, init) {
+    try {
+      const raw = input instanceof Request ? input.url : String(input);
+      if (allowed(raw)) {
+        const mapped = route(raw);
+        return input instanceof Request
+          ? originalFetch.call(this, new Request(mapped, input), init)
+          : originalFetch.call(this, mapped, init);
+      }
+    } catch {}
+    return originalFetch.call(this, input, init);
+  };
+  const originalOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function(method, url) {
+    const args = Array.from(arguments);
+    try { if (allowed(url)) args[1] = route(url); } catch {}
+    return originalOpen.apply(this, args);
+  };
+  if (window.EventSource) {
+    const NativeEventSource = window.EventSource;
+    window.EventSource = function(url, options) {
+      try { if (allowed(url)) url = route(url); } catch {}
+      return options === undefined ? new NativeEventSource(url) : new NativeEventSource(url, options);
+    };
+    window.EventSource.prototype = NativeEventSource.prototype;
+    Object.setPrototypeOf(window.EventSource, NativeEventSource);
+  }
+  const NativeWebSocket = window.WebSocket;
+  window.WebSocket = function(url, protocols) {
+    try {
+      const target = new URL(url, base);
+      if ((target.protocol === "ws:" || target.protocol === "wss:") && allowed(target.href)) {
+        const mapped = new URL(route(target.href), location.href);
+        mapped.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+        url = mapped.href;
+      }
+    } catch {}
+    return protocols === undefined ? new NativeWebSocket(url) : new NativeWebSocket(url, protocols);
+  };
+  window.WebSocket.prototype = NativeWebSocket.prototype;
+  Object.setPrototypeOf(window.WebSocket, NativeWebSocket);
+  for (const key of ["CONNECTING", "OPEN", "CLOSING", "CLOSED"]) window.WebSocket[key] = NativeWebSocket[key];
+  const NativeWorker = window.Worker;
+  if (NativeWorker) {
+    window.Worker = function(url, options) {
+      try { if (allowed(url)) url = route(url); } catch {}
+      return options === undefined ? new NativeWorker(url) : new NativeWorker(url, options);
+    };
+    window.Worker.prototype = NativeWorker.prototype;
+    Object.setPrototypeOf(window.Worker, NativeWorker);
+  }
+  if (navigator.sendBeacon) {
+    const originalBeacon = navigator.sendBeacon.bind(navigator);
+    try {
+      navigator.sendBeacon = function(url, data) {
+        try { if (allowed(url)) url = route(url); } catch {}
+        return originalBeacon(url, data);
+      };
+    } catch {}
+  }
+  const originalSetAttribute = Element.prototype.setAttribute;
+  Element.prototype.setAttribute = function(name, value) {
+    try {
+      if (["href", "src", "action", "poster", "data-src", "data-original", "data-lazy-src"].includes(String(name).toLowerCase()) && allowed(value)) {
+        value = route(value);
+      }
+    } catch {}
+    return originalSetAttribute.call(this, name, value);
+  };
+  const patchNode = (node) => {
+    if (!node || node.nodeType !== 1) return;
+    const attrs = ["href", "src", "action", "poster", "data-src", "data-original", "data-lazy-src"];
+    for (const attr of attrs) {
+      const value = node.getAttribute(attr);
+      if (value && allowed(value)) originalSetAttribute.call(node, attr, route(value));
+    }
+    if (node.querySelectorAll) for (const child of node.querySelectorAll("*")) patchNode(child);
+  };
+  try {
+    new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.type === "attributes") patchNode(record.target);
+        for (const added of record.addedNodes || []) patchNode(added);
+      }
+    }).observe(document.documentElement, {
+      subtree: true, childList: true, attributes: true,
+      attributeFilter: ["href", "src", "action", "poster", "data-src", "data-original", "data-lazy-src"]
+    });
+  } catch {}
+  const originalWindowOpen = window.open;
+  window.open = function(url, ...args) {
+    try { if (allowed(url)) url = route(url); } catch {}
+    return originalWindowOpen.call(this, url, ...args);
+  };
+}
+
 function proxyTargetUrl(raw, allowHttp = true) {
   try {
     const parsed = new URL(String(raw));
@@ -534,7 +710,8 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
   }
   if (!target || !hostAllowed(target, hosts)) return text("目标域名不在该来源的代理白名单中", 403);
 
-  const originalPage = originalPageFromReferer(request, requestUrl, slug || "steam", hosts, sourceHomepage || target.href);
+  const proxyPath = steam ? "/api/steam/page" : "/api/source-proxy/" + encodeURIComponent(slug);
+  const originalPage = originalPageFromReferer(request, requestUrl, proxyPath, hosts, sourceHomepage || target.href);
   const upstreamHeaders = new Headers({
     Accept: request.headers.get("Accept") || "text/html,application/xhtml+xml,application/json,*/*;q=0.8",
     "User-Agent": "Mozilla/5.0 (compatible; SteamGameHub/1.0; +game discovery)"
@@ -610,7 +787,8 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
     return new Response(rewrittenCss, { status, headers: cssHeaders });
   }
   if (/^(?:text\/html|application\/xhtml\+xml)/i.test(contentType) && status >= 200 && status < 300) {
-    const proxyScript = "<script>(function(){const hosts=" + JSON.stringify(hosts) + ";const base=" + JSON.stringify(finalUrl.href) + ";const slug=" + JSON.stringify(steam ? "steam" : slug) + ";const allowed=u=>{try{const x=new URL(u,base);return hosts.some(h=>x.hostname===h||x.hostname.endsWith('.'+h))}catch{return false}};const route=u=>'/api/'+(slug==='steam'?'steam/page?url=':'source-proxy/'+encodeURIComponent(slug)+'?url=')+encodeURIComponent(new URL(u,base).href);const f=window.fetch;window.fetch=function(input,init){try{const u=typeof input==='string'?input:input.url;if(allowed(u)){const mapped=route(u);return f.call(this,typeof input==='string'?mapped:new Request(mapped,input),init)}}catch(e){}return f.call(this,input,init)};const xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(method,url){try{if(allowed(url))url=route(url)}catch(e){}return xo.apply(this,[method,url,...Array.prototype.slice.call(arguments,2)])};const NativeWS=window.WebSocket;window.WebSocket=function(url,protocols){try{const u=new URL(url,base);if((u.protocol==='ws:'||u.protocol==='wss:')&&allowed(u.href)){const target=u.href.replace(/^ws:/,'http:').replace(/^wss:/,'https:');const p=new URL(route(target),location.href);p.protocol=location.protocol==='https:'?'wss:':'ws:';url=p.href}}catch(e){}return protocols===undefined?new NativeWS(url):new NativeWS(url,protocols)};window.WebSocket.prototype=NativeWS.prototype;for(const k of ['CONNECTING','OPEN','CLOSING','CLOSED'])window.WebSocket[k]=NativeWS[k]})();</script>";
+    const proxyConfig = { hosts, base: finalUrl.href, slug: steam ? "steam" : slug };
+    const proxyScript = "<script>(" + sourceProxyBrowserBootstrap.toString() + ")(" + JSON.stringify(proxyConfig).replace(/</g, "\\u003c") + ");</script>";
     const rewriter = new HTMLRewriter().on("*", {
       element(element) {
         for (const attr of ["href","src","action","poster","data-src","data-original","data-lazy-src"]) {
@@ -635,7 +813,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
   }
   headers.set("cache-control", "private, no-store");
   headers.set("x-content-type-options", "nosniff");
-  appendProxyCookies(headers, upstream.headers, finalUrl.hostname, slug, hosts);
+  appendProxyCookies(headers, upstream.headers, finalUrl.hostname, proxyPath, hosts);
   return new Response(upstream.body, { status, headers });
 }
 async function steamImageProxy(request, ctx) {
