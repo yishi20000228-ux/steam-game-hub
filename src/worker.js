@@ -209,12 +209,15 @@ async function searchGames(request, env, ctx) {
       }
     } catch (error) { console.warn("Steam search fallback failed:", error.message); }
   }
-  const response = json({ items: finalItems, page, limit, total: finalTotal, query: q, tag, type }, 200, { "cache-control": "public, max-age=20, stale-while-revalidate=60" });
+  const response = json({ items: finalItems, page, limit, total: finalTotal, query: q, tag, type }, 200, { "cache-control": "public, max-age=30, stale-while-revalidate=120" });
   ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
   return response;
 }
 
-async function getGame(slug, env) {
+async function getGame(slug, env, ctx) {
+  const cacheKey = new Request("https://cache.local/api/game/" + encodeURIComponent(slug));
+  const cached = await caches.default.match(cacheKey);
+  if (cached) return cached;
   const row = await env.DB.prepare(`
     SELECT g.*,
       (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags
@@ -230,7 +233,7 @@ async function getGame(slug, env) {
   if (platforms.includes("mobile")) row.game_type = "mobile";
   // Never block a detail-page view on serial fetches to third-party game sites.
   // Scheduled metadata enrichment fills missing descriptions and covers in the background.
-  return json({
+  const response = json({
     ...row,
     platforms,
     description: row.description || "",
@@ -239,6 +242,8 @@ async function getGame(slug, env) {
     sources: sourceRows.results || [],
     downloads: downloadRows.results || []
   }, 200, { "cache-control": "public, max-age=120, stale-while-revalidate=300" });
+  ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
+  return response;
 }
 async function fetchAllowlisted(url, hosts, headers, maxRedirects = 4, method = "GET") {
   let current = new URL(url);
@@ -290,7 +295,7 @@ async function imageProxy(id, env, ctx) {
     if (!upstream.ok) return text("图片源暂时不可用", 502);
     const type = upstream.headers.get("content-type") || "application/octet-stream";
     if (!type.startsWith("image/")) return text("源站返回的不是图片", 415);
-    const response = new Response(upstream.body, { status: 200, headers: { "content-type": type, "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" } });
+    const response = new Response(upstream.body, { status: 200, headers: { "content-type": type, "cache-control": "public, max-age=86400, stale-while-revalidate=604800", "x-content-type-options": "nosniff" } });
     ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
     return response;
   } catch (error) {
@@ -2242,7 +2247,7 @@ export default {
         const rows = await env.DB.prepare("SELECT s.slug, s.name, s.homepage, s.kind, s.enabled, CASE WHEN s.feed_url IS NOT NULL AND s.feed_format IS NOT NULL THEN 1 ELSE 0 END AS feed_configured, COUNT(DISTINCT CASE WHEN g.status='published' THEN gs.game_id END) AS game_count, MAX(gs.updated_at) AS last_game_updated, st.last_run_at, st.last_status, st.last_found, st.last_imported, st.last_discovered, st.last_error FROM sources s LEFT JOIN game_sources gs ON gs.source_slug=s.slug LEFT JOIN games g ON g.id=gs.game_id LEFT JOIN source_collection_stats st ON st.source_slug=s.slug GROUP BY s.slug ORDER BY s.kind, s.name").all();
         return json({ items: (rows.results || []).map((row) => ({ ...row, enabled: Boolean(row.enabled), feed_configured: Boolean(row.feed_configured), game_count: Number(row.game_count || 0) })) });
       }
-      if (url.pathname.startsWith("/api/game/") && request.method === "GET") { await ensureCatalogSeed(request, env); return getGame(decodeURIComponent(url.pathname.split("/").pop()), env); }
+      if (url.pathname.startsWith("/api/game/") && request.method === "GET") { await ensureCatalogSeed(request, env); return getGame(decodeURIComponent(url.pathname.split("/").pop()), env, ctx); }
       if (url.pathname.startsWith("/api/image/") && request.method === "GET") return imageProxy(Number(url.pathname.split("/").pop()), env, ctx);
       if (url.pathname.startsWith("/api/download/") && ["GET","HEAD"].includes(request.method)) return downloadProxy(request, Number(url.pathname.split("/").pop()), env);
       if (url.pathname === "/api/admin/import" && request.method === "POST") return adminImport(request, env);
