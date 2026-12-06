@@ -815,9 +815,16 @@ function extractSitemapLocations(xml, base, hosts) {
 async function collectSitemapBatch(env, source) {
   const hosts = parseJsonArray(source.feed_hosts_json);
   const state = await env.DB.prepare("SELECT sitemap_urls_json,next_index,updated_at FROM source_sitemap_state WHERE source_slug=?").bind(source.slug).first();
-  let sitemapUrls = state?.sitemap_urls_json ? parseJsonArray(state.sitemap_urls_json) : [];
-  const sitemapAge = state?.updated_at ? Date.now() - new Date(state.updated_at.replace(" ", "T") + "Z").getTime() : Infinity;
-  if (!sitemapUrls.length || !Number.isFinite(sitemapAge) || sitemapAge > 86400000) {
+  let savedSitemapState = {};
+  try { savedSitemapState = JSON.parse(state?.sitemap_urls_json || "{}"); } catch {}
+  let sitemapUrls = Array.isArray(savedSitemapState) ? savedSitemapState
+    : (Array.isArray(savedSitemapState.urls) ? savedSitemapState.urls : []);
+  const discoveredAt = !Array.isArray(savedSitemapState) && savedSitemapState.discovered_at
+    ? Date.parse(savedSitemapState.discovered_at)
+    : (state?.updated_at ? Date.parse(state.updated_at.replace(" ", "T") + "Z") : 0);
+  const sitemapAge = discoveredAt ? Date.now() - discoveredAt : Infinity;
+  if (!Number.isFinite(sitemapAge) || sitemapAge > 86400000) {
+    sitemapUrls = [];
     for (const sitemapUrl of await discoverSitemapUrls(source)) {
       try {
         const response = await fetchAllowlisted(sitemapUrl, hosts, { Accept: "application/xml,text/xml,*/*;q=0.8" });
@@ -851,7 +858,11 @@ async function collectSitemapBatch(env, source) {
     }
     sitemapUrls = [...new Set(sitemapUrls)].filter((url) => !/\.(?:jpg|jpeg|png|gif|webp|svg|css|js|xml|pdf|zip|rar|7z)(?:$|\?)/i.test(new URL(url).pathname));
   }
-  if (!sitemapUrls.length) return { items: [], nextIndex: 0, discovered: 0 };
+  if (!sitemapUrls.length) {
+    await env.DB.prepare("INSERT INTO source_sitemap_state(source_slug,sitemap_urls_json,next_index,updated_at) VALUES (?,?,0,CURRENT_TIMESTAMP) ON CONFLICT(source_slug) DO UPDATE SET sitemap_urls_json=excluded.sitemap_urls_json,next_index=0,updated_at=CURRENT_TIMESTAMP")
+      .bind(source.slug, JSON.stringify({ urls: [], discovered_at: new Date().toISOString() })).run();
+    return { items: [], nextIndex: 0, discovered: 0 };
+  }
   const start = Number(state?.next_index || 0) % sitemapUrls.length;
   const batch = sitemapUrls.slice(start, start + 8);
   const items = [];
@@ -877,7 +888,7 @@ async function collectSitemapBatch(env, source) {
   }
   const nextIndex = start + batch.length >= sitemapUrls.length ? 0 : start + batch.length;
   await env.DB.prepare("INSERT INTO source_sitemap_state(source_slug,sitemap_urls_json,next_index,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(source_slug) DO UPDATE SET sitemap_urls_json=excluded.sitemap_urls_json,next_index=excluded.next_index,updated_at=CURRENT_TIMESTAMP")
-    .bind(source.slug, JSON.stringify(sitemapUrls), nextIndex).run();
+    .bind(source.slug, JSON.stringify({ urls: sitemapUrls, discovered_at: discoveredAt && Number.isFinite(discoveredAt) && sitemapAge <= 86400000 ? new Date(discoveredAt).toISOString() : new Date().toISOString() }), nextIndex).run();
   return { items, nextIndex, discovered: sitemapUrls.length };
 }
 
