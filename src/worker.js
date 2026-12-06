@@ -66,6 +66,7 @@ async function getSource(env, slug) {
 }
 
 async function searchGames(request, env) {
+  await ensureCatalogSeed(request, env);
   const url = new URL(request.url);
   const q = cleanString(url.searchParams.get("q"), 100);
   const tag = cleanString(url.searchParams.get("tag"), 40);
@@ -317,6 +318,30 @@ async function importGames(env, items) {
     imported++;
   }
   return { imported, skippedDownloads };
+}
+
+
+const STARTER_GAMES = [
+  { title:"赛博朋克 2077", title_en:"Cyberpunk 2077", description:"开放世界科幻角色扮演游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/1091500/header.jpg", cover_source_slug:"byrut", category:"动作", game_type:"pc", tags:["动作","RPG","开放世界","科幻"], sources:[{slug:"byrut",source_url:"https://byrutgame.org/"},{slug:"xkkgame",source_url:"https://www.xkkgame.com/category/pcgames"},{slug:"gamebzk",source_url:"https://gamebzk.com/"}] },
+  { title:"艾尔登法环", title_en:"Elden Ring", description:"开放世界动作角色扮演游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/1245620/header.jpg", cover_source_slug:"byrut", category:"动作", game_type:"pc", tags:["动作","RPG","开放世界","魂类"], sources:[{slug:"byrut"},{slug:"xkkgame"},{slug:"gamebzk"}] },
+  { title:"星露谷物语", title_en:"Stardew Valley", description:"像素风农场经营与生活模拟游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/413150/header.jpg", cover_source_slug:"byrut", category:"模拟经营", game_type:"pc", tags:["模拟","经营","农场","像素"], sources:[{slug:"byrut"},{slug:"xkkgame"},{slug:"gamebzk"},{slug:"80joy"}] },
+  { title:"空洞骑士", title_en:"Hollow Knight", description:"手绘风格动作冒险与类银河恶魔城游戏。", cover_url:"https://cdn.akamai.steamstatic.com/steam/apps/367520/header.jpg", cover_source_slug:"byrut", category:"冒险", game_type:"pc", tags:["冒险","独立","动作","类银河恶魔城"], sources:[{slug:"byrut"},{slug:"xkkgame"},{slug:"gamebzk"}] },
+  { title:"水果忍者", title_en:"Fruit Ninja", description:"切水果休闲网页游戏。", category:"休闲", game_type:"online", play_url:"https://fn.heheda.top/", tags:["休闲","动作","在线小游戏"], sources:[{slug:"fruit-ninja-web",source_url:"https://fn.heheda.top/"}] },
+  { title:"贪吃蛇", title_en:"Slither.io", description:"多人在线贪吃蛇游戏。", category:"休闲", game_type:"online", play_url:"https://slither.com/io", tags:["休闲","多人","在线小游戏"], sources:[{slug:"slither",source_url:"https://slither.com/io"}] },
+  { title:"慢速公路", title_en:"Slow Roads", description:"轻松驾驶与探索的浏览器游戏。", category:"驾驶", game_type:"online", play_url:"https://slowroads.io/", tags:["驾驶","模拟","休闲","在线小游戏"], sources:[{slug:"slowroads",source_url:"https://slowroads.io/"}] },
+  { title:"反恐精英 1.6", title_en:"Counter-Strike 1.6", description:"经典第一人称多人射击游戏的浏览器入口。", category:"射击", game_type:"online", play_url:"https://play-cs.com/", tags:["射击","FPS","多人","在线游戏"], sources:[{slug:"play-cs",source_url:"https://play-cs.com/"}] },
+  { title:"魂斗罗", title_en:"Contra", description:"经典 FC 横版动作射击游戏。", category:"怀旧", game_type:"retro", play_url:"https://www.yikm.net/", tags:["怀旧","街机","动作","射击"], sources:[{slug:"yikm",source_url:"https://www.yikm.net/"}] },
+  { title:"超级马里奥", title_en:"Super Mario", description:"经典 FC 平台跳跃游戏。", category:"怀旧", game_type:"retro", play_url:"https://www.yikm.net/", tags:["怀旧","FC","平台跳跃"], sources:[{slug:"yikm",source_url:"https://www.yikm.net/"}] }
+];
+
+async function ensureCatalogSeed(request, env) {
+  const count = await env.DB.prepare("SELECT COUNT(*) AS total FROM games WHERE status='published'").first();
+  if (Number(count?.total || 0) > 0) return;
+  const response = await env.ASSETS.fetch(new Request(new URL("/source-config.json", request.url)));
+  if (!response.ok) throw new Error("来源配置文件不可用，无法初始化游戏目录");
+  const config = await response.json();
+  for (const source of (Array.isArray(config.sources) ? config.sources : [])) await upsertSource(env, source);
+  await importGames(env, STARTER_GAMES);
 }
 
 async function adminCollect(request, env) {
