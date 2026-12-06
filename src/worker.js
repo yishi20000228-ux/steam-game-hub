@@ -1060,6 +1060,41 @@ async function proxyDiagnostics(request, env) {
   const url = new URL(request.url);
   const slug = cleanString(url.searchParams.get("source"), 60).toLowerCase();
   if (!/^[a-z0-9][a-z0-9-]{0,59}$/.test(slug)) return json({ error: "请提供有效的 source 参数" }, 400);
+
+  if (slug === "steam") {
+    const targets = [
+      { host: "store.steampowered.com", url: "https://store.steampowered.com/" },
+      { host: "api.steampowered.com", url: "https://api.steampowered.com/" },
+      { host: "steamcommunity.com", url: "https://steamcommunity.com/" },
+      { host: "help.steampowered.com", url: "https://help.steampowered.com/" },
+      { host: "cdn.fastly.steamstatic.com", url: "https://cdn.fastly.steamstatic.com/client/installer/SteamSetup.exe" }
+    ];
+    const checks = await Promise.all(targets.map(async ({ host, url: targetUrl }) => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort("probe timeout"), 5000);
+      try {
+        const response = await fetch(targetUrl, {
+          method: "HEAD",
+          redirect: "manual",
+          signal: controller.signal,
+          headers: { "User-Agent": "SteamGameHub-ProxyDiagnostics/1.0", "Accept": "*/*" }
+        });
+        try { await response.body?.cancel(); } catch {}
+        return { host, reachable: true, http_status: response.status };
+      } catch (error) {
+        return { host, reachable: false, error: cleanString(error?.message || String(error), 180) };
+      } finally {
+        clearTimeout(timeout);
+      }
+    }));
+    return json({
+      source: { slug: "steam", name: "Steam 商店、登录 API 与 Windows 安装程序" },
+      checked_at: new Date().toISOString(),
+      checks,
+      note: "reachable 只表示 Worker 能连接 Steam 对应主机，不代表你的网络能连接本站，也不代表 Steam 登录验证或客户端游戏内容下载已成功。"
+    }, 200, { "cache-control": "no-store" });
+  }
+
   const source = await env.DB.prepare("SELECT slug,name,homepage,feed_hosts_json,image_hosts_json,download_hosts_json,proxy_hosts_json FROM sources WHERE slug=? AND enabled=1").bind(slug).first();
   if (!source) return json({ error: "资源站不存在或已停用" }, 404);
   const homepage = safeHttpsUrl(source.homepage);
@@ -1099,7 +1134,6 @@ async function proxyDiagnostics(request, env) {
     note: "reachable 表示 Worker 能收到该域名的 HTTP 响应，不等于游戏已成功启动；游戏帧、API、WebSocket 和下载仍需在浏览器中逐项验证。"
   }, 200, { "cache-control": "no-store" });
 }
-
 async function adminCollect(request, env) {
   if (!env.ADMIN_TOKEN) return json({ error: "尚未配置 ADMIN_TOKEN 密钥" }, 503);
   const auth = request.headers.get("authorization") || "";
