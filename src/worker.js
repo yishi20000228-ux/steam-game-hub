@@ -130,7 +130,7 @@ async function searchGames(request, env) {
           source_links: [{ name: "Steam 商店", url: `https://store.steampowered.com/app/${Number(game.id)}/` }],
           first_download_id: null, download_count: 0, external: true
         }));
-        finalTotal = Number(steamData.total || finalItems.length);
+        finalTotal = finalItems.length;
       }
     } catch (error) { console.warn("Steam search fallback failed:", error.message); }
   }
