@@ -96,6 +96,10 @@
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
       sourceSelect.innerHTML = `<option value="">全部来源</option>` + (data.items || []).map((source) => `<option value="${escapeHtml(source.slug)}">${escapeHtml(source.name)}</option>`).join("");
+      const directory = $("source-directory");
+      if (directory) directory.innerHTML = (data.items || []).filter((source) => /^https:\/\//i.test(source.homepage || "")).map((source) =>
+        `<a class="source-chip" href="${escapeHtml(source.homepage)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.name)} ↗</a>`
+      ).join("");
     } catch (error) { apiStatus.textContent = `来源列表暂不可用：${error.message}`; }
   }
   $("prev-page").addEventListener("click", () => { if (page > 1) { page--; loadResults(); window.scrollTo({ top: 420, behavior: "smooth" }); } });
