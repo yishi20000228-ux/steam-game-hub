@@ -1337,6 +1337,84 @@ async function parseHtmlCatalog(response, source, baseOverride) {
   const cardSelector = cleanString(selectors.card, 180);
   const titleSelector = cleanString(selectors.title, 180);
 
+  // 80Joy game cards place the image link before a sibling heading.
+  // The generic parser only sees text inside <a>, so it misses most titles.
+  if (source.slug === "80joy") {
+    const records = [];
+    const hosts = parseJsonArray(source.feed_hosts_json);
+    let activeAnchor = null;
+    let pendingHeading = null;
+    let headingState = null;
+    const addRecord = (record, titleValue) => {
+      const title = cleanString(titleValue, 200);
+      const url = safeHttpsUrl(record?.source_url, true);
+      if (!record || title.length < 2 || !url || !hostAllowed(url, hosts)) return;
+      if (!/^\/(?:windows|dos|arcade|ps|j2me)\/[^/]+\/?$/i.test(url.pathname)) return;
+      if (/^(首页|登录|注册|搜索|更多|下一页|上一页|在线|Windows|DOS|街机|主机|掌机)$/i.test(title)) return;
+      records.push({
+        title,
+        description: "",
+        cover_url: record.cover_url || null,
+        category: /\/j2me\//i.test(url.pathname) ? "J2ME 手机游戏" : "怀旧游戏",
+        game_type: /\/j2me\//i.test(url.pathname) ? "mobile" : "online",
+        source_slug: source.slug,
+        source_url: url.href,
+        tags: /\/j2me\//i.test(url.pathname) ? ["手机游戏"] : ["怀旧游戏"],
+        downloads: []
+      });
+    };
+    const rewriter = new HTMLRewriter()
+      .on("a[href]", {
+        element(element) {
+          const href = absoluteUrl(element.getAttribute("href") || "", base);
+          const url = safeHttpsUrl(href, true);
+          const isGameDetail = !!url && hostAllowed(url, hosts) &&
+            /^\/(?:windows|dos|arcade|ps|j2me)\/[^/]+\/?$/i.test(url.pathname);
+          const record = isGameDetail ? { title: "", description: "", cover_url: "", source_url: url.href } : null;
+          activeAnchor = record;
+          element.onEndTag(() => {
+            if (activeAnchor !== record) return;
+            activeAnchor = null;
+            if (!record) return;
+            if (cleanString(record.title, 200).length >= 2) addRecord(record, record.title);
+            else pendingHeading = record;
+          });
+        },
+        text(chunk) { if (activeAnchor) activeAnchor.title += chunk.text; }
+      })
+      .on("a img", {
+        element(element) {
+          if (!activeAnchor) return;
+          const raw = element.getAttribute("data-src") || element.getAttribute("data-original") ||
+            element.getAttribute("data-lazy-src") || element.getAttribute("src") || "";
+          if (raw && !activeAnchor.cover_url) activeAnchor.cover_url = absoluteUrl(raw, base);
+          if (!activeAnchor.title && element.getAttribute("alt")) activeAnchor.title = element.getAttribute("alt");
+        }
+      })
+      .on("h2,h3,h4,h5", {
+        element(element) {
+          if (!pendingHeading) return;
+          const candidate = pendingHeading;
+          const state = { record: candidate, title: "" };
+          headingState = state;
+          element.onEndTag(() => {
+            if (headingState !== state) return;
+            addRecord(candidate, state.title);
+            if (pendingHeading === candidate) pendingHeading = null;
+            headingState = null;
+          });
+        },
+        text(chunk) { if (headingState) headingState.title += chunk.text; }
+      });
+    await rewriter.transform(response).text();
+    const seen = new Set();
+    return records.filter((record) => {
+      if (seen.has(record.source_url)) return false;
+      seen.add(record.source_url);
+      return true;
+    }).slice(0, 100);
+  }
+
   // 通用模式：不需要每个站先手写 CSS 选择器。抽取目录中带封面图的游戏链接，
   // 或者具有明确标题和详情路径的链接；绝不把普通链接猜成下载直链。
   if (!cardSelector || !titleSelector) {
