@@ -989,6 +989,14 @@ export default {
     }
   },
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(collectFeeds(env).then((result) => console.log("Feed collection complete", result)));
+    ctx.waitUntil((async () => {
+      // 定时任务自行初始化来源配置，不再依赖管理员后台手动导入或 ADMIN_TOKEN。
+      const seedRequest = new Request("https://steam-game-hub.internal/");
+      await ensureCatalogSeed(seedRequest, env);
+      const result = await collectFeeds(env);
+      console.log("Scheduled feed collection complete", result);
+    })().catch((error) => {
+      console.error("Scheduled feed collection failed:", error?.stack || error);
+    }));
   },
 };
