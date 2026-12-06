@@ -87,7 +87,11 @@
           "https://www.crazygames.com/multiplayer"
         ]
       },
-      "download_links_authorized": false
+      "download_links_authorized": false,
+      "proxy_hosts": [
+        "game-files.crazygames.com",
+        "sdk.crazygames.com"
+      ]
     },
     {
       "slug": "fruit-ninja-web",
@@ -155,7 +159,8 @@
         "poki.com"
       ],
       "image_hosts": [
-        "poki.com"
+        "poki.com",
+        "poki-cdn.com"
       ],
       "download_hosts": [],
       "html_selectors": {
@@ -163,7 +168,11 @@
           "https://poki.com/en/all-games"
         ]
       },
-      "download_links_authorized": false
+      "download_links_authorized": false,
+      "proxy_hosts": [
+        "game-cdn.poki.com",
+        "poki-cdn.com"
+      ]
     },
     {
       "slug": "douyin-mini",
