@@ -70,12 +70,11 @@ async function scheduleLiveCollection(env, ctx, { background = true } = {}) {
   // Oldest/never-crawled source is selected first, so all enabled sources rotate fairly.
   const lease = await env.DB.prepare(`
     INSERT INTO collection_control (id, locked_until, next_allowed_at)
-    VALUES (1, datetime('now', '+2 minutes'), datetime('now', '+1 minute'))
+    VALUES (1, datetime('now', '+2 minutes'), CURRENT_TIMESTAMP)
     ON CONFLICT(id) DO UPDATE SET
       locked_until=excluded.locked_until,
-      next_allowed_at=excluded.next_allowed_at
+      next_allowed_at=CURRENT_TIMESTAMP
     WHERE collection_control.locked_until < CURRENT_TIMESTAMP
-      AND collection_control.next_allowed_at <= CURRENT_TIMESTAMP
     RETURNING id
   `).first();
   if (!lease) return false;
