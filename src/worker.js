@@ -1901,7 +1901,7 @@ export default {
         }
       }
       if (url.pathname === "/api/steam/search" && request.method === "GET") return steamStoreSearch(request, env, ctx);
-      if (url.pathname === "/api/steam/page" && ["GET","HEAD"].includes(request.method)) return sourceSiteProxy(request, env, "steam", true);
+      if (url.pathname === "/api/steam/page" && ["GET","HEAD","POST"].includes(request.method)) return sourceSiteProxy(request, env, "steam", true);
       if (url.pathname.startsWith("/api/source-proxy/") && ["GET","HEAD","POST"].includes(request.method)) { await ensureCatalogSeed(request, env); return sourceSiteProxy(request, env, decodeURIComponent(url.pathname.split("/").pop()), false); }
       if (url.pathname === "/api/steam/image" && request.method === "GET") return steamImageProxy(request, ctx);
       if (url.pathname === "/api/search" && request.method === "GET") {
