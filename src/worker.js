@@ -1432,9 +1432,11 @@ async function parseHtmlCatalog(response, source, baseOverride) {
             const url = safeHttpsUrl(current.source_url, true);
             const path = url ? url.pathname : "/";
             const ignored = /^(登录|注册|首页|更多|下一页|上一页|下载|播放|搜索)$/i.test(title);
+            const isVerifiedPlayCsDetail = source.slug === "play-cs" &&
+              /^\/download\/en\/(?:cs-1-6|zombie-mod|half-life)\/?$/i.test(path);
             if (title.length >= 2 && title.length <= 180 && !ignored && url &&
                 hostAllowed(url, hosts) && path !== "/" &&
-                (current.cover_url || /(?:game|games|detail|item|play|show|archives|article|post|content|g)(?:[\/_-]|$)|\/\d{3,}(?:\/|\.|$)|[?&](?:id|gid|game_id)=/i.test(path + url.search))) {
+                (current.cover_url || isVerifiedPlayCsDetail || /(?:game|games|detail|item|play|show|archives|article|post|content|g)(?:[\/_-]|$)|\/\d{3,}(?:\/|\.|$)|[?&](?:id|gid|game_id)=/i.test(path + url.search))) {
               records.push({ ...current, title });
             }
             current = null;
