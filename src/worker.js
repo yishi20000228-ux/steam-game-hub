@@ -245,7 +245,20 @@ async function fetchAllowlisted(url, hosts, headers, maxRedirects = 4) {
   let current = new URL(url);
   for (let hop = 0; hop <= maxRedirects; hop++) {
     if (!safeHttpsUrl(current.href) || !hostAllowed(current, hosts)) throw new Error("源站地址不在授权主机白名单中");
-    const response = await fetch(current.href, { method: "GET", headers, redirect: "manual" });
+    let response = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        response = await fetch(current.href, { method: "GET", headers, redirect: "manual" });
+      } catch (error) {
+        if (attempt === 2) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+        continue;
+      }
+      if (![429, 500, 502, 503, 504].includes(response.status) || attempt === 2) break;
+      const retryAfter = Number(response.headers.get("retry-after") || 0);
+      try { await response.body?.cancel(); } catch {}
+      await new Promise((resolve) => setTimeout(resolve, Math.min(1500, retryAfter > 0 ? retryAfter * 1000 : 250 * (attempt + 1))));
+    }
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.get("location");
       if (!location || hop === maxRedirects) throw new Error("源站重定向次数过多或缺少 Location");
