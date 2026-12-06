@@ -6,7 +6,7 @@
 # Netlify proxies same-origin browser API calls without storing credentials.
 [[redirects]]
   from = "/api/*"
-  to = "https://steam-game-hub.yishi20002228.workers.dev/api/:splat"
+  to = "https://steam-game-hub.yishi20000228.workers.dev/api/:splat"
   status = 200
   force = true
 
