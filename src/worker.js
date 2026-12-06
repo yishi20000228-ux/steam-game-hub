@@ -1252,9 +1252,10 @@ function parseJsonCatalog(body, source, base) {
       v?._embedded?.["wp:featuredmedia"]?.[0]?.media_details?.sizes?.large?.source_url ||
       v?.featured_image || v?.featuredImage || "";
     const renderedExcerpt = v?.excerpt?.rendered || v?.content?.rendered || "";
-    const rawTagValues = [v.tags,v.genres,v.categories,v.keywords,v.genre].flatMap((value) => Array.isArray(value) ? value : (value ? [value] : []));
+    const embeddedTerms = Array.isArray(v?._embedded?.["wp:term"]) ? v._embedded["wp:term"].flat() : [];
+    const rawTagValues = [v.tags,v.genres,v.categories,v.keywords,v.genre,...embeddedTerms].flatMap((value) => Array.isArray(value) ? value : (value ? [value] : []));
     const itemTags = rawTagValues.map((value) => typeof value === "string" ? value : (value?.name || value?.label || value?.title || value?.description || "")).filter(Boolean);
-    const itemCategory = get(v,["category_name","categoryName","category","genre_name","genreName"]) || (Array.isArray(v.categories) ? (v.categories[0]?.name || v.categories[0] || "") : "");
+    const itemCategory = get(v,["category_name","categoryName","category","genre_name","genreName"]) || embeddedTerms.find((term) => term?.taxonomy === "category")?.name || (Array.isArray(v.categories) ? (v.categories[0]?.name || "") : "");
     if(title.length>=2&&raw){
       const u=safeHttpsUrl(absoluteUrl(raw,base),true);
       if(u&&hostAllowed(u,hosts)&&u.pathname!=="/"&&!/^(首页|home|登录|注册|更多|搜索|分类|游戏大全|下载|播放|下一页|上一页)$/i.test(title)){
@@ -1300,6 +1301,34 @@ async function discoverJsonApiUrls(html, base, hosts) {
   for (const m of String(html).matchAll(/["']((?:https?:)?[/][/][^"'\s]+|[/][^"'\s]{1,240})["']/g)) add(m[1]);
   return [...candidates].slice(0, 6);
 }
+// Discover WordPress REST post types without assuming the site's theme or HTML card markup.
+async function discoverWordPressApiUrls(source, base, hosts) {
+  const root = new URL("/wp-json/wp/v2/types", base);
+  if (!hostAllowed(root, hosts)) return [];
+  try {
+    const response = await fetchAllowlisted(root.href, hosts, { Accept: "application/json,*/*;q=0.8" });
+    if (!response.ok) return [];
+    const types = await response.json();
+    const urls = new Set();
+    const add = (restBase) => {
+      const value = cleanString(restBase, 100).replace(/^\/+|\/+$/g, "");
+      if (!value || !/^[a-z0-9_/-]+$/i.test(value)) return;
+      const endpoint = new URL("/wp-json/wp/v2/" + value, base);
+      endpoint.search = new URLSearchParams({ per_page: "100", page: "1", _embed: "1" }).toString();
+      if (hostAllowed(endpoint, hosts)) urls.add(endpoint.href);
+    };
+    add("posts");
+    for (const type of Object.values(types || {})) {
+      if (!type || type.rest_base === "attachments" || type.rest_base === "pages") continue;
+      if (type.rest_base && type.show_in_rest !== false) add(type.rest_base);
+    }
+    return [...urls].slice(0, 8);
+  } catch (error) {
+    console.warn("WordPress REST discovery failed:", source.slug, error?.message || error);
+    return [];
+  }
+}
+
 async function parseHtmlCatalog(response, source, baseOverride) {
   let selectors;
   try { selectors = JSON.parse(source.html_selectors_json || "{}"); } catch { selectors = {}; }
@@ -1896,6 +1925,7 @@ async function collectFeeds(env, onlySourceSlug = null) {
         // Backward compatible with the earlier flat { catalogUrl: nextPageUrl } cursor format.
         const cursors = savedState.pages && typeof savedState.pages === "object" && !Array.isArray(savedState.pages)
           ? savedState.pages : (savedState && typeof savedState === "object" && !Array.isArray(savedState) ? savedState : {});
+        const apiCursors = savedState.api_pages && typeof savedState.api_pages === "object" ? savedState.api_pages : {};
         let catalogIndex = Math.max(0, Number(savedState.catalog_index) || 0) % Math.max(1, feedUrls.length);
         const sourceBatchLimit = source.slug === "xkkgame" ? 360 : 100;
         // Reserve room for sitemap detail pages; otherwise a full catalog batch starves sitemap URLs forever.
@@ -1915,7 +1945,12 @@ async function collectFeeds(env, onlySourceSlug = null) {
             if (feedLength > 5_000_000) break;
             const body = await response.text();
             if (body.length > 5_000_000) break;
-            if (!apiDiscoveryAttempted) { discoveredApiUrls = await discoverJsonApiUrls(body, pageUrl, feedHosts); apiDiscoveryAttempted = true; }
+            if (!apiDiscoveryAttempted) {
+              discoveredApiUrls = await discoverJsonApiUrls(body, pageUrl, feedHosts);
+              if (source.slug === "xkkgame") discoveredApiUrls.push(...await discoverWordPressApiUrls(source, pageUrl, feedHosts));
+              discoveredApiUrls = [...new Set(discoveredApiUrls)].slice(0, 8);
+              apiDiscoveryAttempted = true;
+            }
             const jsonItems = parseJsonCatalog(body, source, pageUrl);
             const pageItems = jsonItems.length ? jsonItems : await parseHtmlCatalog(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), source, pageUrl);
             items.push(...pageItems.map((item) => ({ ...item, catalog_url: catalogUrl, game_type: inferGamePlatforms(item, source.slug, catalogUrl).includes("mobile") ? "mobile" : item.game_type, cover_source_slug: source.slug,
@@ -1933,13 +1968,28 @@ async function collectFeeds(env, onlySourceSlug = null) {
         }
         await env.DB.prepare(`INSERT INTO source_crawl_state(source_slug,next_page_url,updated_at) VALUES (?,?,CURRENT_TIMESTAMP)
           ON CONFLICT(source_slug) DO UPDATE SET next_page_url=excluded.next_page_url,updated_at=CURRENT_TIMESTAMP`)
-          .bind(source.slug, JSON.stringify({ pages: cursors, catalog_index: catalogIndex })).run();
-        for (const apiUrl of discoveredApiUrls.slice(0, 4)) {
+          .bind(source.slug, JSON.stringify({ pages: cursors, api_pages: apiCursors, catalog_index: catalogIndex })).run();
+        for (const apiUrl of discoveredApiUrls.slice(0, source.slug === "xkkgame" ? 6 : 4)) {
           try {
-            const apiResponse = await fetchAllowlisted(apiUrl, feedHosts, { Accept: "application/json,text/plain,*/*;q=0.8" });
-            if (!apiResponse.ok) continue;
-            const apiBody = await apiResponse.text();
-            if (apiBody.length <= 5_000_000) items.push(...parseJsonCatalog(apiBody, source, apiUrl));
+            const apiBase = safeHttpsUrl(apiUrl);
+            if (!apiBase || !hostAllowed(apiBase, feedHosts)) continue;
+            const isWordPressCollection = /\/wp-json\/wp\/v2\//i.test(apiBase.pathname);
+            let pageNumber = Math.max(1, Number(apiCursors[apiUrl]) || Number(apiBase.searchParams.get("page")) || 1);
+            for (let apiPageIndex = 0; apiPageIndex < (isWordPressCollection ? 3 : 1); apiPageIndex++) {
+              const pageUrl = new URL(apiBase.href);
+              if (isWordPressCollection) { pageUrl.searchParams.set("per_page", "100"); pageUrl.searchParams.set("page", String(pageNumber)); pageUrl.searchParams.set("_embed", "1"); }
+              const apiResponse = await fetchAllowlisted(pageUrl.href, feedHosts, { Accept: "application/json,text/plain,*/*;q=0.8" });
+              if (!apiResponse.ok) { if (apiPageIndex === 0) console.warn("Discovered JSON API returned HTTP", apiResponse.status, source.slug, pageUrl.href); break; }
+              const apiBody = await apiResponse.text();
+              if (apiBody.length > 5_000_000) break;
+              const apiItems = parseJsonCatalog(apiBody, source, pageUrl.href);
+              if (apiItems.length) items.push(...apiItems.map((item) => ({ ...item, catalog_url: apiUrl, cover_source_slug: source.slug })));
+              if (!isWordPressCollection || apiItems.length < 90) { delete apiCursors[apiUrl]; break; }
+              const totalPages = Number(apiResponse.headers.get("x-wp-totalpages") || 0);
+              if (totalPages && pageNumber >= totalPages) { delete apiCursors[apiUrl]; break; }
+              pageNumber++; apiCursors[apiUrl] = pageNumber;
+              if (items.length >= sourceBatchLimit) break;
+            }
           } catch (error) { console.warn("Discovered JSON API failed:", source.slug, apiUrl, error.message); }
         }
         for (const rawJsonUrl of configuredJsonUrls) {
