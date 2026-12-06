@@ -558,7 +558,7 @@ function sourceProxyBrowserBootstrap(config) {
   // Keep upstream cookies in the browser, but namespace them by the original host.
   try {
     const descriptor = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");
-    if (descriptor && descriptor.get && descriptor.set && !window.__steamGameHubCookieProxy) {
+    if (slug !== "steam" && descriptor && descriptor.get && descriptor.set && !window.__steamGameHubCookieProxy) {
       const scopes = hostScopes(new URL(base).hostname);
       Object.defineProperty(Document.prototype, "cookie", {
         configurable: true,
@@ -713,7 +713,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
   const target = proxyTargetUrl(raw, true);
   let hosts = [];
   let sourceHomepage = "";
-  if (steam) hosts = ["steampowered.com", "steamstatic.com", "steamcommunity.com", "steam-chat.com", "help.steampowered.com", "api.steampowered.com"];
+  if (steam) hosts = ["store.steampowered.com", "steamstatic.com"];
   else {
     if (!/^[a-z0-9-]{1,60}$/.test(slug || "")) return text("资源站标识无效", 400);
     const source = await env.DB.prepare("SELECT slug,enabled,homepage,feed_hosts_json,image_hosts_json,download_hosts_json,proxy_hosts_json FROM sources WHERE slug=?").bind(slug).first();
@@ -721,7 +721,19 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
     sourceHomepage = source.homepage;
     hosts = [...new Set([...parseJsonArray(source.feed_hosts_json), ...parseJsonArray(source.image_hosts_json), ...parseJsonArray(source.download_hosts_json), ...parseJsonArray(source.proxy_hosts_json)])];
   }
-  if (!target || !hostAllowed(target, hosts)) return text("目标域名不在该来源的代理白名单中", 403);
+  const steamHostAllowed = (url) => url && (
+    url.hostname === "store.steampowered.com" ||
+    url.hostname === "steamstatic.com" ||
+    url.hostname.endsWith(".steamstatic.com")
+  );
+  const isSteamAuthRoute = (url) => !!url && /(?:^|\/)(?:login|openid|openidlogin|account|join|register|signup|signin|logout|twofactor|mobileconf|auth|password|recover)(?:\/|$)/i.test(url.pathname);
+  if (steam && (!steamHostAllowed(target) || isSteamAuthRoute(target))) {
+    return text("本站已关闭 Steam 登录与账号授权代理，仅支持公开商店浏览", 403);
+  }
+  if (!target || !(steam ? steamHostAllowed(target) : hostAllowed(target, hosts))) return text("目标域名不在该来源的代理白名单中", 403);
+  if (steam && !["GET", "HEAD"].includes(request.method)) {
+    return text("Steam 代理仅支持公开页面 GET/HEAD，不支持登录、提交或账号操作", 405, { Allow: "GET, HEAD" });
+  }
 
   const proxyPath = steam ? "/api/steam/page" : "/api/source-proxy/" + encodeURIComponent(slug);
   const originalPage = originalPageFromReferer(request, requestUrl, proxyPath, hosts, sourceHomepage || target.href);
@@ -738,28 +750,21 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
     upstreamHeaders.set("Origin", originalPage.origin);
     upstreamHeaders.set("Referer", originalPage.href);
   }
-  const proxyCookie = cookiesForUpstream(request, target.hostname);
+  const proxyCookie = steam ? "" : cookiesForUpstream(request, target.hostname);
   if (proxyCookie) upstreamHeaders.set("Cookie", proxyCookie);
   const isWebSocket = request.headers.get("upgrade")?.toLowerCase() === "websocket";
   if (isWebSocket) {
+    if (steam) return text("Steam 公开商店代理不支持账号会话或 WebSocket 登录功能", 405);
     if (request.method !== "GET") return text("WebSocket 连接必须使用 GET", 405);
     return proxyWebSocket(request, target, hosts, upstreamHeaders);
   }
-  if (!["GET", "HEAD", "POST"].includes(request.method)) {
-    return text("代理仅支持 GET、HEAD 和 POST", 405, { Allow: "GET, HEAD, POST" });
+  if (!["GET", "HEAD", ...(steam ? [] : ["POST"])].includes(request.method)) {
+    return text(steam ? "Steam 代理仅支持公开页面 GET/HEAD" : "代理仅支持 GET、HEAD 和 POST", 405, { Allow: steam ? "GET, HEAD" : "GET, HEAD, POST" });
   }
 
   for (const key of ["content-type", "accept-language", "range", "if-range", "if-none-match", "if-modified-since", "x-requested-with", "x-steam-language"]) {
     const value = request.headers.get(key);
     if (value && value.length <= 2048) upstreamHeaders.set(key, value);
-  }
-  // Forward Steam Web API credentials only to Steam's API host, never to CDN or page hosts.
-  const steamApiHeaders = new Headers();
-  if (steam && target.hostname === "api.steampowered.com") {
-    for (const key of ["authorization", "x-webapi-key", "x-webapi-token"]) {
-      const value = request.headers.get(key);
-      if (value && value.length <= 4096) steamApiHeaders.set(key, value);
-    }
   }
   let method = request.method;
   let finalUrl = target;
@@ -767,11 +772,8 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
   const redirectCookies = [];
   try {
     for (let hop = 0; hop <= 4; hop++) {
-      if (!safeHttpsUrl(finalUrl.href, true) || !hostAllowed(finalUrl, hosts)) return text("资源站跳转到了未授权域名，已阻止", 403);
+      if (!safeHttpsUrl(finalUrl.href, true) || !(steam ? (steamHostAllowed(finalUrl) && !isSteamAuthRoute(finalUrl)) : hostAllowed(finalUrl, hosts))) return text(steam ? "Steam 跳转目标不属于公开商店，或属于已关闭的登录/账号路径" : "资源站跳转到了未授权域名，已阻止", 403);
       const requestHeaders = new Headers(upstreamHeaders);
-      if (steam && finalUrl.hostname === "api.steampowered.com") {
-        for (const [key, value] of steamApiHeaders) requestHeaders.set(key, value);
-      }
       const init = { method, headers: requestHeaders, redirect: "manual" };
       if (!["GET", "HEAD"].includes(method)) {
         init.body = request.clone().body;
@@ -779,7 +781,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
       }
       upstream = await fetch(finalUrl.href, init);
       if (![301,302,303,307,308].includes(upstream.status)) break;
-      redirectCookies.push(...readProxySetCookies(upstream.headers, finalUrl.hostname));
+      if (!steam) redirectCookies.push(...readProxySetCookies(upstream.headers, finalUrl.hostname));
       const location = upstream.headers.get("location");
       if (!location || hop === 4) return text("资源站重定向次数过多", 502);
       const nextUrl = new URL(location, finalUrl);
@@ -804,7 +806,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
       const value = upstream.headers.get(key); if (value) headers.set(key, value);
     }
     headers.set("cache-control", "private, no-store");
-    appendProxyCookies(headers, upstream.headers, finalUrl.hostname, proxyPath, hosts, redirectCookies);
+    if (!steam) appendProxyCookies(headers, upstream.headers, finalUrl.hostname, proxyPath, hosts, redirectCookies);
     return new Response(null, { status, headers });
   }
   if (/^text\/css/i.test(contentType) && status >= 200 && status < 300) {
@@ -816,7 +818,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
       .replace(/@import\s+(['"])(.*?)\1/gi, (match, quote, value) => '@import "' + rewriteProxyUrl(value, finalUrl.href, proxySlug, hosts) + '"');
     const cacheableCss = request.method === "GET" && !request.headers.has("cookie") && !request.headers.has("authorization") && !upstream.headers.has("set-cookie") && redirectCookies.length === 0;
     const cssHeaders = new Headers({ "content-type": contentType, "cache-control": cacheableCss ? "public, max-age=3600, stale-while-revalidate=86400" : "private, no-store", "x-content-type-options": "nosniff" });
-    appendProxyCookies(cssHeaders, upstream.headers, finalUrl.hostname, proxyPath, hosts, redirectCookies);
+    if (!steam) appendProxyCookies(cssHeaders, upstream.headers, finalUrl.hostname, proxyPath, hosts, redirectCookies);
     return new Response(rewrittenCss, { status, headers: cssHeaders });
   }
   if (/^(?:text\/html|application\/xhtml\+xml)/i.test(contentType) && status >= 200 && status < 300) {
@@ -837,7 +839,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
       }
     }).on("head", { element(element) { element.prepend(proxyScript, { html: true }); } });
     const headers = new Headers({ "content-type": contentType, "cache-control": "no-store", "x-content-type-options": "nosniff" });
-    appendProxyCookies(headers, upstream.headers, finalUrl.hostname, proxyPath, hosts, redirectCookies);
+    if (!steam) appendProxyCookies(headers, upstream.headers, finalUrl.hostname, proxyPath, hosts, redirectCookies);
     return rewriter.transform(new Response(upstream.body, { status, headers }));
   }
   const headers = new Headers();
@@ -853,7 +855,7 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
     !upstream.headers.has("set-cookie") && redirectCookies.length === 0;
   headers.set("cache-control", cacheableAsset ? "public, max-age=86400, stale-while-revalidate=604800" : "private, no-store");
   headers.set("x-content-type-options", "nosniff");
-  appendProxyCookies(headers, upstream.headers, finalUrl.hostname, proxyPath, hosts, redirectCookies);
+  if (!steam) appendProxyCookies(headers, upstream.headers, finalUrl.hostname, proxyPath, hosts, redirectCookies);
   return new Response(upstream.body, { status, headers });
 }
 async function steamImageProxy(request, ctx) {
@@ -1103,9 +1105,6 @@ async function proxyDiagnostics(request, env) {
   if (slug === "steam") {
     const targets = [
       { host: "store.steampowered.com", url: "https://store.steampowered.com/" },
-      { host: "api.steampowered.com", url: "https://api.steampowered.com/" },
-      { host: "steamcommunity.com", url: "https://steamcommunity.com/" },
-      { host: "help.steampowered.com", url: "https://help.steampowered.com/" },
       { host: "cdn.fastly.steamstatic.com", url: "https://cdn.fastly.steamstatic.com/client/installer/SteamSetup.exe" }
     ];
     const checks = await Promise.all(targets.map(async ({ host, url: targetUrl }) => {
@@ -1127,10 +1126,10 @@ async function proxyDiagnostics(request, env) {
       }
     }));
     return json({
-      source: { slug: "steam", name: "Steam 商店、登录 API 与 Windows 安装程序" },
+      source: { slug: "steam", name: "Steam 公开商店与 Windows 安装程序" },
       checked_at: new Date().toISOString(),
       checks,
-      note: "reachable 只表示 Worker 能连接 Steam 对应主机，不代表你的网络能连接本站，也不代表 Steam 登录验证或客户端游戏内容下载已成功。"
+      note: "reachable 只表示 Worker 能连接公开 Steam 商店或安装程序主机；本站不提供 Steam 登录/账号授权，游戏下载仍由 Steam 客户端连接官方内容网络。"
     }, 200, { "cache-control": "no-store" });
   }
 
@@ -2216,7 +2215,7 @@ export default {
         }
       }
       if (url.pathname === "/api/steam/search" && request.method === "GET") return steamStoreSearch(request, env, ctx);
-      if (url.pathname === "/api/steam/page" && ["GET","HEAD","POST"].includes(request.method)) return sourceSiteProxy(request, env, "steam", true);
+      if (url.pathname === "/api/steam/page") return sourceSiteProxy(request, env, "steam", true);
       if (url.pathname.startsWith("/api/source-proxy/") && ["GET","HEAD","POST"].includes(request.method)) return sourceSiteProxy(request, env, decodeURIComponent(url.pathname.split("/").pop()), false);
       if (url.pathname === "/api/steam/image" && request.method === "GET") return steamImageProxy(request, ctx);
       if (url.pathname === "/api/search" && request.method === "GET") {
