@@ -906,7 +906,7 @@ async function collectFeeds(env, onlySourceSlug = null) {
         try { selectors = JSON.parse(source.html_selectors_json || "{}"); } catch {}
         const configuredUrls = Array.isArray(selectors.catalog_urls) ? selectors.catalog_urls : [];
         const configuredJsonUrls = Array.isArray(selectors.json_urls) ? selectors.json_urls : [];
-        const feedUrls = [...new Set([feedUrl.href, ...configuredUrls.map((value) => safeHttpsUrl(value)?.href).filter(Boolean)])]
+        const feedUrls = [...new Set([...configuredUrls.map((value) => safeHttpsUrl(value)?.href).filter(Boolean), feedUrl.href])]
           .filter((value) => { const parsed = safeHttpsUrl(value); return parsed && hostAllowed(parsed, feedHosts); });
         const crawlState = await env.DB.prepare("SELECT next_page_url FROM source_crawl_state WHERE source_slug=?").bind(source.slug).first();
         let cursors = {};
