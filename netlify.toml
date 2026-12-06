@@ -49,3 +49,9 @@
   for = "/steam.js"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
+
+
+# Steam public Store proxy is read-only at the Netlify edge.
+[[edge_functions]]
+  function = "steam-public"
+  path = "/api/steam/page"
