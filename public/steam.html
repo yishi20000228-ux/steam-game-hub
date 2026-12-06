@@ -20,7 +20,7 @@
         <input id="steam-search-input" type="search" placeholder="输入 Steam 游戏名称" autocomplete="off">
         <button class="search-submit" type="submit">搜索</button>
       </form>
-      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:14px"><a class="action-btn primary" style="display:inline-flex;align-items:center;text-decoration:none" href="/api/steam/page?url=https%3A%2F%2Fstore.steampowered.com%2F" target="_blank" rel="noopener noreferrer">打开 Steam 商店 ↗</a><a class="action-btn" href="/api/steam/page?url=https%3A%2F%2Fstore.steampowered.com%2Flogin%2F" target="_blank" rel="noopener noreferrer">Steam 登录 ↗</a><a class="action-btn" href="/api/steam/page?url=https%3A%2F%2Fstore.steampowered.com%2Fabout%2F" target="_blank" rel="noopener noreferrer">客户端介绍页 ↗</a><a class="action-btn" href="/api/steam/page?url=https%3A%2F%2Fcdn.fastly.steamstatic.com%2Fclient%2Finstaller%2FSteamSetup.exe">下载 Windows 安装程序 ↓</a><a href="/" style="color:#fff">← 返回首页</a></div><p class="hero-subtitle" style="font-size:13px;margin:12px 0 0">注意：这是本站转发的 Steam 登录网页。账号、密码和 Steam Guard 验证信息会经本站 Worker 转发，不是 Steam 官方域名托管；请确认你信任本站后再登录。</p>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:14px"><a class="action-btn primary" style="display:inline-flex;align-items:center;text-decoration:none" href="/api/steam/page?url=https%3A%2F%2Fstore.steampowered.com%2F">打开 Steam 商店 ↗</a><a class="action-btn" href="/api/steam/page?url=https%3A%2F%2Fstore.steampowered.com%2Flogin%2F">Steam 登录 ↗</a><a class="action-btn" href="/api/steam/page?url=https%3A%2F%2Fstore.steampowered.com%2Fabout%2F">客户端介绍页 ↗</a><a class="action-btn" href="/api/steam/page?url=https%3A%2F%2Fcdn.fastly.steamstatic.com%2Fclient%2Finstaller%2FSteamSetup.exe">下载 Windows 安装程序 ↓</a><a href="/" style="color:#fff">← 返回首页</a></div><p class="hero-subtitle" style="font-size:13px;margin:12px 0 0">登录信息会通过本站 Worker 转发到 Steam 官方服务器；本站不是 Steam 官方域名。请只在确认信任本站运营方时登录。安装游戏按钮会调用本机 Steam 客户端，游戏数据仍由客户端从 Steam 内容网络下载。</p>
     </div>
   </header>
   <main class="main-content">
@@ -28,6 +28,6 @@
     <section class="game-grid" id="steam-game-grid" aria-live="polite"><div class="state-card">搜索结果将在这里显示。</div></section>
   </main>
   <footer class="footer"><strong>STEAM GAME HUB</strong><span>本站通过 Worker 转发 Steam 商店与登录网页，并提供 Windows 客户端安装包。游戏本体仍由 Steam 客户端下载；支付和部分外部跳转不在代理范围内。</span></footer>
-  <script src="/steam.js?v=20261206-3" defer></script>
+  <script src="/steam.js?v=20261206-4" defer></script>
 </body>
 </html>
