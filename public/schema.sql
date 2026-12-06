@@ -106,6 +106,12 @@ INSERT OR IGNORE INTO sources (slug, name, homepage, kind, image_hosts_json, dow
 ('xkkgame', '小可游戏资源库', 'https://www.xkkgame.com/category/pcgames', 'pc', '["xkkgame.com"]', '[]'),
 ('gamebzk', 'GameBZK', 'https://gamebzk.com/', 'pc', '["gamebzk.com"]', '[]');
 
+CREATE TABLE IF NOT EXISTS collection_control (
+ id INTEGER PRIMARY KEY CHECK (id = 1),
+ locked_until TEXT NOT NULL DEFAULT '1970-01-01 00:00:00',
+ next_allowed_at TEXT NOT NULL DEFAULT '1970-01-01 00:00:00'
+);
+
 CREATE TABLE IF NOT EXISTS source_collection_stats (
  source_slug TEXT PRIMARY KEY REFERENCES sources(slug),
  last_run_at TEXT,
