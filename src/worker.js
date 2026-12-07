@@ -80,7 +80,7 @@ function inferGamePlatforms(item = {}, sourceSlug = "", catalogUrl = "") {
     item.description, item.title, item.package_name, item.android_package, item.manifest,
     item.archive_contents, item.inner_files, item.file_list, item.file_hints, ...urls
   ].filter(Boolean).join(" ").toLowerCase();
-  const directAndroidFile = /\.(?:apk|xapk|apkm|apks)(?:$|[?#])/i.test(urls.join(" "));
+  const directAndroidFile = /\.(?:apk|xapk|apkm|apks|obb)(?:$|[?#])/i.test(urls.join(" "));
   const archiveHasAndroidPayload = /\.(?:zip|7z|rar)(?:$|[?#])/i.test(urls.join(" ")) &&
     /(?:\.apk(?:\b|$)|androidmanifest\.xml|lib\/(?:armeabi|arm64|x86)|\bobb\b|\bapks?\b)/i.test(text);
   const platforms = new Set();
