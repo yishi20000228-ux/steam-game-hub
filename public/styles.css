@@ -426,3 +426,53 @@ button,a,select,input{ -webkit-tap-highlight-color:transparent }
 @media(hover:none){
   .game-card:hover{transform:none;box-shadow:0 4px 16px #233b5b08}
 }
+
+
+/* Mobile overflow correction: constrain layout roots and every grid/flex child. */
+@media (max-width: 760px) {
+  html, body { width:100%; min-width:0; max-width:100%; }
+  body { margin:0; }
+  *, *::before, *::after { box-sizing:border-box; }
+  .hero, .hero-inner, .main-content, .footer,
+  .steam-detail, .detail-main, .detail-sidebar, .detail-content-grid,
+  .detail-hero, .detail-hero-inner, .detail-section,
+  .source-page, .source-layout, .source-content, .admin-layout,
+  .admin-content, .game-grid, .results-head, .search-bar {
+    min-width:0;
+    max-width:100%;
+  }
+  .steam-detail { grid-template-columns:minmax(0,1fr)!important; }
+  .detail-main { grid-template-columns:minmax(0,1fr)!important; }
+  .detail-sidebar { grid-template-columns:minmax(0,1fr); }
+  .game-grid { grid-template-columns:minmax(0,1fr)!important; }
+  .game-card, .game-info, .title-row, .tag-list, .source-list,
+  .card-actions, .detail-copy, .detail-source-grid,
+  .source-route-card, .source-route-copy, .source-route-actions {
+    min-width:0;
+    max-width:100%;
+  }
+  .title-row, .results-head { flex-wrap:wrap; }
+  .title-row h3, .detail-copy h1, .detail-copy h2,
+  .source-route-copy strong, .source-route-copy span {
+    min-width:0;
+    overflow-wrap:anywhere;
+    word-break:break-word;
+  }
+  img, video, iframe, canvas, svg { max-width:100%; }
+  input, select, textarea, button { max-width:100%; }
+  pre, code, table { max-width:100%; }
+  pre, .resource-checksum { overflow-wrap:anywhere; word-break:break-word; }
+  .main-content { padding-left:clamp(10px,3vw,16px); padding-right:clamp(10px,3vw,16px); }
+  .footer { width:100%; }
+}
+@media (max-width: 430px) {
+  .hero { padding-left:10px; padding-right:10px; }
+  .hero-inner { width:100%; }
+  .search-bar { width:100%; grid-template-columns:minmax(0,1fr) auto; }
+  .search-bar input { min-width:0; }
+  .search-bar .search-submit { min-width:72px; padding-left:8px; padding-right:8px; }
+  .results-head { width:100%; }
+  .result-count { white-space:normal; }
+  .detail-hero-inner { grid-template-columns: minmax(76px, 28%) minmax(0,1fr)!important; }
+  .detail-source-grid { grid-template-columns:minmax(0,1fr)!important; }
+}
