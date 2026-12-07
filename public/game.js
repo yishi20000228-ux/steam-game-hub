@@ -38,19 +38,12 @@
       <span class="generated-cover-meta">${esc(typeNames[item.game_type] || "游戏")} <i>·</i> ${esc(category)}</span><span class="generated-cover-foot">AUTO COVER · STEAM GAME HUB</span>
     </div>`;
   };
-  const frameButton = (source, mode, label) => `<button class="route-action primary" type="button" data-source-slug="${esc(source.slug)}" data-frame-url="${esc(source.source_url)}" data-frame-title="${esc(source.name)} · ${esc(mode === "play" ? "在线游玩" : "资源详情")}" data-frame-mode="${mode}">${label}</button>`;
-  const routeCard = (source, mode) => {
-    const isPlay = mode === "play" || mode === "external";
-    const isExternal = mode === "external";
-    return `<article class="source-route-card">
-      <div class="source-route-mark">${mark(source.name)}</div>
-      <div class="source-route-copy"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span><small>${isExternal ? "原站游戏本体页面" : isPlay ? "网页游戏入口" : "资源站详情 / 下载页"}</small></div>
-      <div class="source-route-actions">
-        ${isExternal ? `<a class="route-action primary" href="${esc(source.source_url)}" target="_blank" rel="noopener noreferrer">打开游戏本体 ↗</a>` : frameButton(source, mode, isPlay ? "在本站尝试游玩" : "本站内查看")}
-        ${isPlay && !isExternal ? `<a class="route-action secondary" href="${esc(source.source_url)}" target="_blank" rel="noopener noreferrer">直接打开游戏本体 ↗</a>` : (!isPlay ? `<a class="route-action secondary" href="${esc(source.source_url)}" target="_blank" rel="noopener noreferrer">原站备用 ↗</a>` : "")}
-      </div>
-    </article>`;
-  };
+  const frameButton = (source, mode, label) => `<button class="route-action primary" type="button" data-source-slug="${esc(source.slug)}" data-frame-url="${esc(source.source_url)}" data-frame-title="${esc(source.name)} · 资源详情" data-frame-mode="source">${label}</button>`;
+  const routeCard = (source) => `<article class="source-route-card">
+    <div class="source-route-mark">${mark(source.name)}</div>
+    <div class="source-route-copy"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span><small>资源站详情 / 下载页</small></div>
+    <div class="source-route-actions">${frameButton(source, "source", "本站内查看资源")}</div>
+  </article>`;
   const authorizedCard = (download) => {
     const metadata = [
       fileFormat(download),
@@ -79,12 +72,6 @@
   fetch(`/api/game/${encodeURIComponent(slug)}`, { headers: { Accept: "application/json" } })
     .then(async (response) => {
       const data = await response.json();
-      if (!response.ok && slug.startsWith("arcadia-")) {
-        const localResponse = await fetch("/arcade/catalog.json", { headers: { Accept: "application/json" } });
-        const localItems = localResponse.ok ? await localResponse.json() : [];
-        const localGame = Array.isArray(localItems) ? localItems.find(item => item.slug === slug) : null;
-        if (localGame) return { ...localGame, cover: null, platforms: ["browser"], sources: [], downloads: [] };
-      }
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
       return data;
     })
@@ -130,7 +117,7 @@
         : '<div class="detail-instruction-empty">暂未采集到这款游戏专属的操作说明。请查看游戏开始画面或游戏内 Controls / 按键设置；采集到资源站提供的操作信息后会显示在这里。</div>';
       const downloadContent = [
         ...authorized.map(authorizedCard),
-        ...downloadSources.map(source => routeCard(source, "source"))
+        ...downloadSources.map(source => routeCard(source))
       ].join("");
       const sourceChips = sources.map(source => `<button type="button" data-source-slug="${esc(source.slug)}" data-frame-url="${esc(source.source_url)}" data-frame-title="${esc(source.name)} · ${esc(game.title)}" data-frame-mode="source"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span></button>`).join("");
 
