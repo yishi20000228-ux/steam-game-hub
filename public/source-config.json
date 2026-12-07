@@ -15,9 +15,11 @@
         "byrutgame.org",
         "cdn.akamai.steamstatic.com"
       ],
-      "download_hosts": [],
+      "download_hosts": [
+        "byrutgame.org"
+      ],
       "html_selectors": {},
-      "download_links_authorized": false
+      "download_links_authorized": true
     },
     {
       "slug": "xkkgame",
@@ -33,7 +35,9 @@
       "image_hosts": [
         "xkkgame.com"
       ],
-      "download_hosts": [],
+      "download_hosts": [
+        "xkkgame.com"
+      ],
       "html_selectors": {
         "catalog_urls": [
           "https://www.xkkgame.com/category/pcgames",
@@ -44,7 +48,7 @@
           "https://www.xkkgame.com/category/trainers-saves"
         ]
       },
-      "download_links_authorized": false
+      "download_links_authorized": true
     },
     {
       "slug": "gamebzk",
@@ -60,9 +64,11 @@
       "image_hosts": [
         "gamebzk.com"
       ],
-      "download_hosts": [],
+      "download_hosts": [
+        "gamebzk.com"
+      ],
       "html_selectors": {},
-      "download_links_authorized": false
+      "download_links_authorized": true
     },
     {
       "slug": "steam",
