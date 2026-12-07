@@ -52,10 +52,19 @@
     </article>`;
   };
   const authorizedCard = (download) => {
-    const metadata = [fileFormat(download), formatBytes(download.size_bytes)].filter(Boolean).join(" · ");
+    const metadata = [
+      fileFormat(download),
+      formatBytes(download.size_bytes),
+      download.version ? `版本 ${download.version}` : "",
+      download.platform || "",
+      download.architecture || ""
+    ].filter(Boolean).join(" · ");
+    const checksum = /^[a-f0-9]{64}$/i.test(String(download.sha256 || ""))
+      ? `<small class="resource-checksum">SHA-256：${esc(download.sha256)}</small>`
+      : "";
     return `<article class="source-route-card authorized-card">
       <div class="source-route-mark verified-mark">✓</div>
-      <div class="source-route-copy"><strong>${esc(download.source_name)}</strong><span>${esc(download.file_name)}</span><small>已授权文件 · ${esc(metadata || "文件信息由来源提供")}</small></div>
+      <div class="source-route-copy"><strong>${esc(download.source_name)}</strong><span>${esc(download.file_name)}</span><small>已授权文件 · ${esc(metadata || "文件信息由来源提供")}</small>${checksum}</div>
       <div class="source-route-actions"><a class="route-action primary" href="/api/download/${Number(download.id)}">本站下载 ↓</a></div>
     </article>`;
   };
