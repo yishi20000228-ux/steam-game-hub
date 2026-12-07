@@ -2,7 +2,6 @@
   const $ = (id) => document.getElementById(id);
   const form = $("search-form");
   const input = $("search-input");
-  const steamStoreLink = $("steam-store-link");
   const grid = $("game-grid");
   const resultCount = $("result-count");
   const resultsTitle = $("results-title");
@@ -133,7 +132,6 @@
     loadResults();
   });
   input.addEventListener("input", () => {
-    if (steamStoreLink) steamStoreLink.href = "/steam.html?q=" + encodeURIComponent(input.value.trim());
     clearTimeout(debounceTimer);
     if (activeSearchController) activeSearchController.abort();
     searchRequestId++;
