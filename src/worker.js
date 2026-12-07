@@ -1982,48 +1982,63 @@ async function findNextCatalogPage(body, source, currentUrl) {
   let nextUrl = "";
   const hosts = parseJsonArray(source.feed_hosts_json);
   const response = new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } });
-  const rewriter = new HTMLRewriter().on("a[href]", {
-    element(element) {
-      current = {
-        href: absoluteUrl(element.getAttribute("href") || "", currentUrl),
-        rel: (element.getAttribute("rel") || "").toLowerCase(),
-        cls: (element.getAttribute("class") || "").toLowerCase(),
-        label: ""
-      };
-      element.onEndTag(() => {
-        if (!current || nextUrl) { current = null; return; }
-        const url = safeHttpsUrl(current.href);
-        const currentPageUrl = new URL(currentUrl);
-        const pageKeys = ["pn", "page", "paged", "p"];
-        const isSequentialQueryPage = !!url && pageKeys.some((key) => {
-          const pageParam = currentPageUrl.searchParams.get(key);
-          const candidateParam = url.searchParams.get(key);
-          return pageParam !== null && candidateParam !== null &&
-            Number.isFinite(Number(pageParam)) && Number(candidateParam) === Number(pageParam) + 1;
+  const rewriter = new HTMLRewriter()
+    .on("a[href],a[data-href],button[data-href],button[data-url]", {
+      element(element) {
+        current = {
+          href: absoluteUrl(element.getAttribute("href") || element.getAttribute("data-href") ||
+            element.getAttribute("data-url") || "", currentUrl),
+          rel: (element.getAttribute("rel") || "").toLowerCase(),
+          cls: (element.getAttribute("class") || "").toLowerCase(),
+          label: ""
+        };
+        element.onEndTag(() => {
+          if (!current || nextUrl) { current = null; return; }
+          const url = safeHttpsUrl(current.href);
+          const base = new URL(currentUrl);
+          const pageKeys = ["page", "paged", "pn", "pageNo", "pageNum", "currentPage", "current_page"];
+          const isSequentialQueryPage = !!url && pageKeys.some((key) => {
+            const pageParam = base.searchParams.get(key);
+            const candidateParam = url.searchParams.get(key);
+            const currentNumber = pageParam === null ? 1 : Number(pageParam);
+            return candidateParam !== null && Number.isFinite(currentNumber) &&
+              Number.isFinite(Number(candidateParam)) && Number(candidateParam) === currentNumber + 1;
+          });
+          const currentPathMatch = base.pathname.match(/^(.*)\/page\/(\d+)\/?$/i);
+          const candidatePathMatch = url?.pathname.match(/^(.*)\/page\/(\d+)\/?$/i);
+          const currentPathBase = currentPathMatch ? currentPathMatch[1] : base.pathname.replace(/\/$/, "");
+          const candidatePathBase = candidatePathMatch ? candidatePathMatch[1] : "";
+          const currentPathNumber = currentPathMatch ? Number(currentPathMatch[2]) : 1;
+          const candidatePathNumber = candidatePathMatch ? Number(candidatePathMatch[2]) : 0;
+          const isSequentialWordpressPage = !!candidatePathMatch &&
+            currentPathBase === candidatePathBase && candidatePathNumber === currentPathNumber + 1;
+          const currentNumberedPath = base.pathname.match(/^(.*\/)(\d+)\/?$/);
+          const numberedPrefix = currentNumberedPath ? currentNumberedPath[1] : base.pathname.replace(/\/$/, "") + "/";
+          const currentNumber = currentNumberedPath ? Number(currentNumberedPath[2]) : 1;
+          const candidateNumberedPath = url?.pathname.startsWith(numberedPrefix)
+            ? url.pathname.slice(numberedPrefix.length).match(/^(\d+)\/?$/) : null;
+          const isSequentialNumberedPath = !!candidateNumberedPath &&
+            Number(candidateNumberedPath[1]) === currentNumber + 1;
+          const isNext = isSequentialQueryPage || isSequentialWordpressPage || isSequentialNumberedPath ||
+            current.rel.split(/\s+/).includes("next") ||
+            /(^|\s)(next|next-page|pagination-next|older|page-next)(\s|$)/.test(current.cls) ||
+            /下一页|下页|next|older posts/i.test(current.label);
+          if (isNext && url && hostAllowed(url, hosts) && url.href !== currentUrl &&
+              !isCatalogListingUrl(source.slug, url.href) === false) {
+            nextUrl = url.href;
+          }
+          current = null;
         });
-        const currentPathPage = currentPageUrl.pathname.match(/\/page\/(\d+)\/?$/i);
-        const candidatePathPage = url?.pathname.match(/\/page\/(\d+)\/?$/i);
-        const isSequentialWordpressPage = !!currentPathPage && !!candidatePathPage &&
-          Number(candidatePathPage[1]) === Number(currentPathPage[1]) + 1;
-        // Poki (/en/all-games/2) and CrazyGames (/sitemap/games/2) use numbered paths.
-        const currentNumberedPath = currentPageUrl.pathname.match(/^(.*\/)(\d+)\/?$/);
-        const numberedPrefix = currentNumberedPath ? currentNumberedPath[1] : currentPageUrl.pathname.replace(/\/$/, "") + "/";
-        const currentNumber = currentNumberedPath ? Number(currentNumberedPath[2]) : 1;
-        const candidateNumberedPath = url?.pathname.startsWith(numberedPrefix)
-          ? url.pathname.slice(numberedPrefix.length).match(/^(\d+)\/?$/) : null;
-        const isSequentialNumberedPath = !!candidateNumberedPath &&
-          Number(candidateNumberedPath[1]) === currentNumber + 1;
-        const isSequentialPathPage = isSequentialWordpressPage || isSequentialNumberedPath;
-        const isSequentialPage = isSequentialQueryPage || isSequentialPathPage;
-        const isNext = isSequentialPage || current.rel.split(/\s+/).includes("next") ||
-          /(^|\s)(next|next-page|pagination-next|older)(\s|$)/.test(current.cls) ||
-          /下一页|下页|next|older posts/i.test(current.label);
-        if (isNext && url && hostAllowed(url, hosts) && url.href !== currentUrl) nextUrl = url.href;
-        current = null;
-      });
-    },
-    text(chunk) { if (current) current.label += chunk.text; }
-  });
+      },
+      text(chunk) { if (current) current.label += chunk.text; }
+    })
+    .on('link[rel="next"][href]', {
+      element(element) {
+        if (nextUrl) return;
+        const candidate = safeHttpsUrl(absoluteUrl(element.getAttribute("href") || "", currentUrl));
+        if (candidate && hostAllowed(candidate, hosts)) nextUrl = candidate.href;
+      }
+    });
   await rewriter.transform(response).text();
   return nextUrl;
 }
@@ -2032,7 +2047,15 @@ async function discoverSitemapUrls(source) {
   const hosts = parseJsonArray(source.feed_hosts_json);
   const base = safeHttpsUrl(source.homepage);
   if (!base) return [];
-  const candidates = [new URL("/robots.txt", base).href, new URL("/sitemap.xml", base).href, new URL("/sitemap_index.xml", base).href, new URL("/sitemap-index.xml", base).href, new URL("/sitemap/games?crawl=true", base).href];
+  const adapterSitemaps = buildSourceSitemapUrls({
+    slug: source.slug, homepage: source.homepage, feed_url: source.feed_url,
+    html_selectors: (() => { try { return JSON.parse(source.html_selectors_json || "{}"); } catch { return {}; } })()
+  });
+  const candidates = [...new Set([
+    new URL("/robots.txt", base).href, new URL("/sitemap.xml", base).href,
+    new URL("/sitemap_index.xml", base).href, new URL("/sitemap-index.xml", base).href,
+    new URL("/sitemap/games?crawl=true", base).href, ...adapterSitemaps
+  ])];
   const found = [];
   for (const candidate of candidates) {
     try {
@@ -2106,7 +2129,11 @@ async function collectSitemapBatch(env, source) {
       } catch (error) { console.warn("Sitemap read failed:", source.slug, error.message); }
       if (sitemapUrls.length >= 1000) break;
     }
-    sitemapUrls = [...new Set(sitemapUrls)].filter((url) => !/\.(?:jpg|jpeg|png|gif|webp|svg|css|js|xml|pdf|zip|rar|7z)(?:$|\?)/i.test(new URL(url).pathname));
+    sitemapUrls = [...new Set(sitemapUrls)].filter((value) => {
+      const url = safeHttpsUrl(value);
+      return url && !isCatalogListingUrl(source.slug, url.href) &&
+        !/\.(?:jpg|jpeg|png|gif|webp|svg|css|js|xml|pdf|zip|rar|7z|exe|msi|apk|torrent)(?:$|\?)/i.test(url.pathname);
+    });
   }
   if (!sitemapUrls.length) {
     await env.DB.prepare("INSERT INTO source_sitemap_state(source_slug,sitemap_urls_json,next_index,updated_at) VALUES (?,?,0,CURRENT_TIMESTAMP) ON CONFLICT(source_slug) DO UPDATE SET sitemap_urls_json=excluded.sitemap_urls_json,next_index=0,updated_at=CURRENT_TIMESTAMP")
@@ -2388,10 +2415,13 @@ async function collectFeeds(env, onlySourceSlug = null) {
       if (source.feed_format === "html") {
         let selectors = {};
         try { selectors = JSON.parse(source.html_selectors_json || "{}"); } catch {}
-        const configuredUrls = Array.isArray(selectors.catalog_urls) ? selectors.catalog_urls : [];
         const configuredJsonUrls = Array.isArray(selectors.json_urls) ? selectors.json_urls : [];
-        const feedUrls = [...new Set([...configuredUrls.map((value) => safeHttpsUrl(value)?.href).filter(Boolean), feedUrl.href])]
-          .filter((value) => { const parsed = safeHttpsUrl(value); return parsed && hostAllowed(parsed, feedHosts); });
+        const feedUrls = buildSourceCatalogUrls({
+          slug: source.slug, feed_url: source.feed_url, homepage: source.homepage, html_selectors: selectors
+        }).filter((value) => {
+          const parsed = safeHttpsUrl(value);
+          return parsed && hostAllowed(parsed, feedHosts);
+        });
         const crawlState = await env.DB.prepare("SELECT next_page_url FROM source_crawl_state WHERE source_slug=?").bind(source.slug).first();
         let savedState = {};
         try { savedState = JSON.parse(crawlState?.next_page_url || "{}"); } catch {}
@@ -2435,7 +2465,11 @@ async function collectFeeds(env, onlySourceSlug = null) {
               embed_allowed: Boolean(item.play_url || item.game_url || item.embed_url) &&
                 (source.kind === "online" || source.kind === "retro") && canInlineFrameSource(source.slug), downloads: (Array.isArray(item.downloads) ? item.downloads : []) })));
             const nextPage = await findNextCatalogPage(body, source, pageUrl);
-            pageUrl = nextPage || catalogUrl;
+            if (!nextPage || nextPage === pageUrl) {
+              pageUrl = catalogUrl;
+              break;
+            }
+            pageUrl = nextPage;
             if (items.length >= catalogBatchLimit) break;
           }
           cursors[catalogUrl] = pageUrl || catalogUrl;
