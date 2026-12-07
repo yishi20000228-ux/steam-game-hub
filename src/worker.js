@@ -2551,8 +2551,12 @@ async function collectFeeds(env, onlySourceSlug = null) {
             let requestUrl = typeof apiCursors[apiUrl] === "string" && /^https:\/\//i.test(apiCursors[apiUrl])
               ? apiCursors[apiUrl]
               : apiBase.href;
+            const savedApiUrl = typeof apiCursors[apiUrl] === "string"
+              ? safeHttpsUrl(apiCursors[apiUrl])
+              : null;
             let pageNumber = Math.max(1,
-              Number(apiCursors[apiUrl]) || Number(apiBase.searchParams.get("page")) || 1
+              Number(apiCursors[apiUrl]) || Number(savedApiUrl?.searchParams.get("page")) ||
+              Number(savedApiUrl?.searchParams.get("paged")) || Number(apiBase.searchParams.get("page")) || 1
             );
             for (let apiPageIndex = 0; apiPageIndex < 3; apiPageIndex++) {
               if (items.length >= sourceBatchLimit) break;
