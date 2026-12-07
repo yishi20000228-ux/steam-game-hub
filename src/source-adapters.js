@@ -119,7 +119,7 @@ export function downloadPageTitleMatchesGame(pageTitle, gameTitle) {
     .replace(/[\s\p{P}\p{S}_\-:：'"“”‘’（）()[\]【】]+/gu, "");
   const page = normalize(pageTitle);
   const game = normalize(gameTitle);
-  if (page.length < 4 || game.length < 4) return false;
+  if (page.length < 5 || game.length < 5) return false;
   return page === game || page.includes(game) || game.includes(page);
 }
 
