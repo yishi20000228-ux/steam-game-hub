@@ -212,7 +212,7 @@
           frame.setAttribute("sandbox", localArcade
             ? "allow-scripts allow-pointer-lock allow-fullscreen allow-modals"
             : "allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-fullscreen allow-modals");
-          const sourceSlug = trigger.dataset.sourceSlug || "";\n          frame.src = sourceSlug && !localArcade ? "/api/source-proxy/" + encodeURIComponent(sourceSlug) + "?url=" + encodeURIComponent(target.href) : target.href;
+          const sourceSlug = trigger.dataset.sourceSlug || "";\n          frame.src = sourceSlug ? "/api/source-proxy/" + encodeURIComponent(sourceSlug) + "?url=" + encodeURIComponent(target.href) : target.href;
           viewer.showModal();
         } catch (error) {
           viewerStatus.textContent = error.message || "无法打开这个游戏入口。";
