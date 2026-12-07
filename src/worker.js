@@ -907,7 +907,8 @@ async function importGames(env, items) {
     const title = cleanString(item.title, 200);
     if (!title) continue;
     const titleEn = cleanString(item.title_en, 200);
-    const slug = cleanString(item.slug, 80) || stableSlug(title, titleEn);
+    const existingSourceGame = await env.DB.prepare("SELECT g.slug FROM game_sources gs JOIN games g ON g.id=gs.game_id WHERE gs.source_slug='byrut' AND gs.source_url=? LIMIT 1").bind(sourceUrl.href).first();
+    const slug = cleanString(existingSourceGame?.slug, 80) || cleanString(item.slug, 80) || stableSlug(title, titleEn);
     const type = item.game_type === "mobile" ? "pc" : (ALLOWED_GAME_TYPES.has(item.game_type) ? item.game_type : "pc");
     const rawCoverUrl = item.cover_url ? safeHttpsUrl(item.cover_url) : null;
     const coverSourceSlug = cleanString(item.cover_source_slug || item.source_slug, 50).toLowerCase() || null;
