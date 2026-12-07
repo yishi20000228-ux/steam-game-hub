@@ -1499,11 +1499,13 @@ async function discoverJsonApiUrls(html, base, hosts) {
     const url = safeHttpsUrl(absoluteUrl(value, base));
     if (!url || !hostAllowed(url, hosts)) return;
     if (/[.](?:js|css|png|jpe?g|webp|svg|woff2?)(?:$|[?])/i.test(url.pathname)) return;
-    if (/[/]api[/]|[/]graphql(?:[/]|$)|[/]wp-json[/]|[/]ajax[/]|[.]json(?:$|[?])/i.test(url.pathname)) candidates.add(url.href);
+    if (/[/]api[/]|[/]graphql(?:[/]|$)|[/]wp-json[/]|[/]ajax[/]|[.]json(?:$|[?])/i.test(url.pathname) ||
+        /[.]php$/i.test(url.pathname) && /(?:action|act|do|route|module|api|type|task|op)=/i.test(url.search) ||
+        /(?:action|act|do|route|module|api|task|op)=/i.test(url.search)) candidates.add(url.href);
   };
   let scriptsRead = 0;
   for (const match of String(html).matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi)) {
-    if (scriptsRead >= 3 || candidates.size >= 6) break;
+    if (scriptsRead >= 5 || candidates.size >= 10) break;
     const scriptUrl = safeHttpsUrl(absoluteUrl(match[1], base));
     if (!scriptUrl || !hostAllowed(scriptUrl, hosts)) continue;
     scriptsRead++;
@@ -1518,7 +1520,7 @@ async function discoverJsonApiUrls(html, base, hosts) {
     } catch {}
   }
   for (const m of String(html).matchAll(/["']((?:https?:)?[/][/][^"'\s]+|[/][^"'\s]{1,240})["']/g)) add(m[1]);
-  return [...candidates].slice(0, 6);
+  return [...candidates].slice(0, 10);
 }
 // Discover WordPress REST post types without assuming the site's theme or HTML card markup.
 async function discoverWordPressApiUrls(source, base, hosts) {
