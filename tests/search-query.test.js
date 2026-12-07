@@ -18,4 +18,5 @@ test("search and health share the same active BYRUTOR detail-page filter", () =>
   assert.match(worker, /database_games:\s*Number\(counts\?\.database_games/);
   assert.match(worker, /isLikelyDetailUrl\(source\.slug,u\.href\)/);
   assert.match(worker, /isLikelyDetailUrl\(source\.slug, url\.href\)/);
+  assert.match(worker, /!isLikelyDetailUrl\("byrut", sourceUrl\.href\)\) continue/);
 });
