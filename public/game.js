@@ -38,11 +38,11 @@
       <span class="generated-cover-meta">${esc(typeNames[item.game_type] || "游戏")} <i>·</i> ${esc(category)}</span><span class="generated-cover-foot">AUTO COVER · STEAM GAME HUB</span>
     </div>`;
   };
-  const frameButton = (source, mode, label) => `<button class="route-action primary" type="button" data-source-slug="${esc(source.slug)}" data-frame-url="${esc(source.source_url)}" data-frame-title="${esc(source.name)} · 资源详情" data-frame-mode="source">${label}</button>`;
+  const frameButton = (source, mode, label) => `<a class="route-action primary" href="${esc(source.source_url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
   const routeCard = (source) => `<article class="source-route-card">
     <div class="source-route-mark">${mark(source.name)}</div>
     <div class="source-route-copy"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span><small>资源站详情 / 下载页</small></div>
-    <div class="source-route-actions">${frameButton(source, "source", "本站内查看资源")}</div>
+    <div class="source-route-actions">${frameButton(source, "source", "直接打开资源站 ↗")}</div>
   </article>`;
   const authorizedCard = (download) => {
     const metadata = [
@@ -96,7 +96,7 @@
       ].filter(Boolean);
       const primarySource = authorized.length ? null : (downloadSources[0] || sources[0]);
       const heroAction = primarySource
-        ? `<button type="button" class="detail-hero-cta" data-source-slug="${esc(primarySource.slug)}" data-frame-url="${esc(primarySource.source_url)}" data-frame-title="${esc(game.title)}" data-frame-mode="source">本站内查看资源 ↗</button>`
+        ? `<a class="detail-hero-cta" href="${esc(primarySource.source_url)}" target="_blank" rel="noopener noreferrer">直接打开资源站 ↗</a>`
         : (authorized[0]
           ? `<a class="detail-hero-cta" href="${esc(authorized[0].direct_url)}" target="_blank" rel="noopener noreferrer">浏览器直连下载游戏 ↓</a>`
           : '<a class="detail-hero-cta muted" href="#routes">查看可用路线</a>');
@@ -119,7 +119,7 @@
         ...authorized.map(authorizedCard),
         ...downloadSources.map(source => routeCard(source))
       ].join("");
-      const sourceChips = sources.map(source => `<button type="button" data-source-slug="${esc(source.slug)}" data-frame-url="${esc(source.source_url)}" data-frame-title="${esc(source.name)} · ${esc(game.title)}" data-frame-mode="source"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span></button>`).join("");
+      const sourceChips = sources.map(source => `<a href="${esc(source.source_url)}" target="_blank" rel="noopener noreferrer"><strong>${esc(source.name)}</strong><span>${esc(hostOf(source.source_url))}</span></a>`).join("");
 
       root.innerHTML = `
         <section class="detail-hero">
@@ -159,7 +159,7 @@
           <aside id="routes" class="detail-route-column">
             <section class="detail-route-panel">
               <div class="detail-section-heading"><div><span>DOWNLOAD OPTIONS</span><h2>下载路线</h2></div><b>${downloadSources.length + authorized.length}</b></div>
-              <p class="route-panel-intro">授权直链由浏览器直接连接资源站，不经过本站服务器；其他资源站可打开原站查看下载方式。网盘资源请在对应网盘完成下载。</p>
+              <p class="route-panel-intro">下载直链由浏览器直接连接资源站，不经过本站服务器；资源站详情页也直接打开原站。网盘资源请在对应网盘完成下载。</p>
               <div class="route-card-list">${downloadContent || empty("暂未采集到可用的 PC / 手机游戏下载页面。")}</div>
             </section>
 
