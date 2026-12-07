@@ -332,3 +332,21 @@ body{background:#f5f7fb;color:#172033}
 @media(max-width:760px){.generated-cover{padding:13px}.generated-cover-brand{font-size:8px}.generated-cover-emblem{font-size:44px}.generated-cover-title{font-size:18px}.generated-cover-meta{font-size:9px}.generated-cover-foot{font-size:7px}.detail-poster-fallback.generated-cover{padding:10px}}
 
 .resource-checksum{display:block;overflow-wrap:anywhere;word-break:break-all;color:#77869b;font-size:9px;line-height:1.45}
+
+
+/* 2026-12-07 source catalog and search controls */
+.search-submit {
+  width: auto;
+  min-width: 104px;
+  padding: 0 18px;
+  white-space: nowrap;
+  font-size: 15px;
+  letter-spacing: .02em;
+}
+.search-bar .search-submit {
+  border-radius: 14px;
+}
+@media (max-width: 600px) {
+  .search-submit { min-width: 88px; padding: 0 12px; font-size: 14px; }
+}
+.source-chip[href^="/source.html"] { text-decoration: none; }

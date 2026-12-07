@@ -1,33 +1,4 @@
 <!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#101321">
-  <meta name="description" content="通过本站服务器搜索 Steam 商店游戏，查看基础信息并访问官方商店页面。">
-  <title>Steam 商店（本站代理）· STEAM GAME HUB</title>
-  <link rel="stylesheet" href="/styles.css?v=20261206-17">
-</head>
-<body>
-  <header class="hero" style="min-height:210px">
-    <div class="hero-shade"></div>
-    <div class="hero-inner">
-      <div class="eyebrow">STEAM STORE SEARCH</div>
-      <h1>Steam 商店搜索</h1>
-      <p class="hero-subtitle">搜索结果和商店网页均通过本站服务器加载，无需浏览器直接连接 Steam 商店网站</p>
-      <form class="search-bar" id="steam-search-form">
-        <span class="search-symbol" aria-hidden="true">⌕</span>
-        <input id="steam-search-input" type="search" placeholder="输入 Steam 游戏名称" autocomplete="off">
-        <button class="search-submit" type="submit">搜索</button>
-      </form>
-      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:14px"><a class="action-btn primary" style="display:inline-flex;align-items:center;text-decoration:none" href="/api/steam/page?url=https%3A%2F%2Fstore.steampowered.com%2F">打开 Steam 商店 ↗</a><a class="action-btn" href="/api/steam/page?url=https%3A%2F%2Fstore.steampowered.com%2Fabout%2F">客户端介绍页 ↗</a><a class="action-btn" href="/api/steam/page?url=https%3A%2F%2Fcdn.fastly.steamstatic.com%2Fclient%2Finstaller%2FSteamSetup.exe">下载 Windows 安装程序 ↓</a><a href="/" style="color:#fff">← 返回首页</a></div><p class="hero-subtitle" style="font-size:13px;margin:12px 0 0">本站只提供 Steam 公开商店页面浏览与搜索，不提供账号登录、授权或支付代理。安装游戏按钮会调用本机 Steam 客户端，游戏数据仍由客户端从 Steam 内容网络下载。</p>
-    </div>
-  </header>
-  <main class="main-content">
-    <section class="results-head"><div><div class="section-kicker">STEAM CATALOG</div><h2 id="steam-results-title">搜索 Steam 游戏</h2><p id="steam-status">输入关键词开始搜索。</p></div><div class="result-count" id="steam-result-count"></div></section>
-    <section class="game-grid" id="steam-game-grid" aria-live="polite"><div class="state-card">搜索结果将在这里显示。</div></section>
-  </main>
-  <footer class="footer"><strong>STEAM GAME HUB</strong><span>本站通过 Worker 转发 Steam 公开商店页面，并提供 Windows 客户端安装包；不提供 Steam 账号登录或授权代理。游戏本体仍由 Steam 客户端下载；支付和部分外部跳转不在代理范围内。</span></footer>
-  <script src="/steam.js?v=20261206-5" defer></script>
-</body>
-</html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101321"><meta name="description" content="Steam 官方商店入口"><title>Steam 商店入口 · STEAM GAME HUB</title><link rel="stylesheet" href="/styles.css?v=20261207-steam"></head>
+<body><header class="hero" style="min-height:320px"><div class="hero-shade"></div><div class="hero-inner"><div class="eyebrow">STEAM STORE · OFFICIAL DESTINATION</div><h1>Steam 商店</h1><p class="hero-subtitle">Steam 是独立的官方游戏平台。本页面仅提供访问入口，不提供账号登录、账号代理或支付服务。</p><div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:22px"><a class="action-btn primary" href="https://store.steampowered.com/" target="_blank" rel="noopener noreferrer">访问 Steam 官方商店 ↗</a><a class="action-btn" href="https://store.steampowered.com/about/" target="_blank" rel="noopener noreferrer">Steam 客户端介绍</a><a class="action-btn" href="/">← 返回游戏资源站</a></div></div></header>
+<main class="main-content"><section class="results-head"><div><div class="section-kicker">STEAM ACCOUNT & DOWNLOAD</div><h2>账号与游戏下载</h2><p>登录、购买、支付和游戏下载均由 Steam 官方网站或客户端处理。本站不会收集 Steam 账号密码。</p></div></section><section class="state-card">请在确认浏览器地址属于 store.steampowered.com 后，再进行账号登录或支付操作。</section></main><footer class="footer"><strong>STEAM GAME HUB</strong><span>本站与 Valve / Steam 无隶属关系。</span></footer></body></html>

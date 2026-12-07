@@ -131,7 +131,7 @@
       sourceCatalog = (data.items || []).filter((source) => !["steam", "sgh-arcade", "vmos"].includes(source.slug));
       const directory = $("source-directory");
       if (directory) directory.innerHTML = sourceCatalog.filter((source) => /^https:\/\//i.test(source.homepage || "")).map((source) =>
-        `<a class="source-chip" href="${escapeHtml(source.homepage)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.name)} ↗</a>`
+        `<a class="source-chip" href="/source.html?slug=${encodeURIComponent(source.slug)}">${escapeHtml(source.name)} · 独立搜索</a>`
       ).join("");
     } catch (error) { apiStatus.textContent = `来源列表暂不可用：${error.message}`; }
   }
