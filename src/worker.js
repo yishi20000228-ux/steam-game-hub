@@ -86,7 +86,8 @@ function inferGamePlatforms(item = {}, sourceSlug = "", catalogUrl = "") {
   const platforms = new Set();
   if (directAndroidFile || archiveHasAndroidPayload || slug === "vmos" ||
       (slug === "80joy" && /\/j2me\/?(?:\?|$)/i.test(urls.join(" "))) ||
-      (slug === "xkkgame" && /\/(?:category\/)?(?:mobile-games?|android-games?|mobile|android)(?:\/|\?|$)/i.test(urls.join(" ")))) platforms.add("mobile");
+      (slug === "xkkgame" && /\/(?:category\/)?(?:mobile-games?|android-games?|mobile|android)(?:\/|\?|$)/i.test(urls.join(" "))) ||
+      /application\/vnd\.android\.package-archive/i.test(text) || item.android_package) platforms.add("mobile");
   if (/android|安卓|ios|iphone|ipad|j2me|java\s*me|手机游戏|手游|移动端|mobile game|\bgoogle play\b|\bapk\b|\bxapk\b|\bapkm\b|\bapks\b/.test(text)) platforms.add("mobile");
   if (/windows|win32|win64|pc游戏|电脑游戏|steam deck|linux|macos/.test(text)) platforms.add("pc");
   if (/browser|web game|网页游戏|在线游戏|h5游戏/.test(text) || ["poki","crazygames","cartoongames","fruit-ninja-web","slither","slowroads","play-cs","douyin-mini","board-games"].includes(slug)) platforms.add("browser");
@@ -244,7 +245,7 @@ async function getGame(slug, env, ctx, request) {
   const [platformRows, sourceRows, downloadRows] = await Promise.all([
     env.DB.prepare("SELECT platform FROM game_platforms WHERE game_id=?").bind(row.id).all(),
     env.DB.prepare(`SELECT s.name, s.slug, s.kind, s.homepage, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1 ORDER BY s.name`).bind(row.id).all(),
-    env.DB.prepare(`SELECT d.id, d.file_name, d.mime_type, d.size_bytes, d.version, d.platform, d.architecture, d.sha256, s.name AS source_name FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all()
+    env.DB.prepare(`SELECT d.id, d.file_name, d.mime_type, d.size_bytes, d.version, d.platform, d.architecture, d.sha256, d.package_name, s.name AS source_name FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all()
   ]);
   const platforms = (platformRows.results || []).map((entry) => entry.platform);
   if (platforms.includes("mobile")) row.game_type = "mobile";
@@ -1032,10 +1033,10 @@ async function importGames(env, items) {
       if (!gameSourceId) { skippedDownloads++; continue; }
       const rawHash = cleanString(download.sha256, 64).replace(/^sha256[:\s]*/i, "").toLowerCase();
       const sha256 = /^[a-f0-9]{64}$/.test(rawHash) ? rawHash : null;
-      await env.DB.prepare(`INSERT INTO downloads(game_source_id,upstream_url,file_name,mime_type,size_bytes,version,platform,architecture,sha256,is_authorized,status,updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,1,'active',CURRENT_TIMESTAMP)
-        ON CONFLICT(game_source_id,upstream_url) DO UPDATE SET file_name=excluded.file_name,mime_type=excluded.mime_type,size_bytes=excluded.size_bytes,version=excluded.version,platform=excluded.platform,architecture=excluded.architecture,sha256=excluded.sha256,is_authorized=1,status='active',updated_at=CURRENT_TIMESTAMP`)
-        .bind(gameSourceId, upstreamUrl.href, safeFilename(download.file_name || `${title}.zip`), cleanString(download.mime_type, 100) || "application/octet-stream", Number.isFinite(Number(download.size_bytes)) ? Number(download.size_bytes) : null, cleanString(download.version, 64) || null, cleanString(download.platform, 32) || null, cleanString(download.architecture, 32) || null, sha256).run();
+      await env.DB.prepare(`INSERT INTO downloads(game_source_id,upstream_url,file_name,mime_type,size_bytes,version,platform,architecture,sha256,package_name,is_authorized,status,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,1,'active',CURRENT_TIMESTAMP)
+        ON CONFLICT(game_source_id,upstream_url) DO UPDATE SET file_name=excluded.file_name,mime_type=excluded.mime_type,size_bytes=excluded.size_bytes,version=excluded.version,platform=excluded.platform,architecture=excluded.architecture,sha256=excluded.sha256,package_name=excluded.package_name,is_authorized=1,status='active',updated_at=CURRENT_TIMESTAMP`)
+        .bind(gameSourceId, upstreamUrl.href, safeFilename(download.file_name || `${title}.zip`), cleanString(download.mime_type, 100) || "application/octet-stream", Number.isFinite(Number(download.size_bytes)) ? Number(download.size_bytes) : null, cleanString(download.version, 64) || null, cleanString(download.platform, 32) || null, cleanString(download.architecture, 32) || null, sha256, cleanString(download.package_name, 160) || null).run();
     }
     imported++;
   }
@@ -1227,7 +1228,7 @@ async function ensureDatabaseSchema(request, env) {
   // exhausting D1 free-tier row-write quota even for ordinary searches.
   try {
     const migration = await env.DB.prepare("SELECT indexes_version FROM catalog_seed_state WHERE id=1").first();
-    if (migration?.indexes_version === "resource-manifest-v1") return;
+    if (migration?.indexes_version === "resource-manifest-v2") return;
   } catch {
     // First-time or legacy database: continue through the one-time schema migration below.
   }
@@ -1284,14 +1285,15 @@ async function ensureDatabaseSchema(request, env) {
       "version TEXT",
       "platform TEXT",
       "architecture TEXT",
-      "sha256 TEXT"
+      "sha256 TEXT",
+      "package_name TEXT"
     ]) {
       try { await env.DB.prepare(`ALTER TABLE downloads ADD COLUMN ${column}`).run(); }
       catch (error) {
         if (!/duplicate column name/i.test(String(error?.message || error))) throw error;
       }
     }
-    await env.DB.prepare("UPDATE catalog_seed_state SET indexes_version='resource-manifest-v1',updated_at=CURRENT_TIMESTAMP WHERE id=1").run();
+    await env.DB.prepare("UPDATE catalog_seed_state SET indexes_version='resource-manifest-v2',updated_at=CURRENT_TIMESTAMP WHERE id=1").run();
   }
 }
 
@@ -1454,6 +1456,7 @@ function parseJsonCatalog(body, source, base) {
           const entryPlatform = typeof entry === "object" ? get(entry, platformKeys) : "";
           const entryArchitecture = typeof entry === "object" ? get(entry, architectureKeys) : "";
           const entryHash = typeof entry === "object" ? get(entry, hashKeys).replace(/^sha256[:\s]*/i, "").trim() : "";
+          const entryPackageName = typeof entry === "object" ? get(entry, packageKeys) : "";
           downloads.push({
             source_slug: source.slug,
             url: fileUrl.href,
@@ -1464,6 +1467,7 @@ function parseJsonCatalog(body, source, base) {
             platform: cleanString(entryPlatform || assetPlatform, 32),
             architecture: cleanString(entryArchitecture || architecture, 32),
             sha256: /^[a-f0-9]{64}$/i.test(entryHash) ? entryHash.toLowerCase() : sha256,
+            package_name: cleanString(entryPackageName || packageName, 160),
             authorized: true
           });
         }
