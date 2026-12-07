@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS downloads (
   platform TEXT,
   architecture TEXT,
   sha256 TEXT,
+  package_name TEXT,
   is_authorized INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
