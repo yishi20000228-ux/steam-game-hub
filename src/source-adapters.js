@@ -16,7 +16,7 @@ const ADAPTERS = Object.freeze({
     listingPaths: [/^\/category\//i, /^\/search\/?$/i, /^\/page\/\d+\/?$/i],
     detailPaths: [/^\/(?:game|games|article|post|content|detail|resource)\//i, /\.html?$/i],
     selectors: {
-      card: ".game-card, .game-item, .resource-card, .resource-item, .post-item, article, .list-item",
+      card: ".game-card, .game-item, .game-list-item, .games-item, .resource-card, .resource-item, .post-item, .post, .item, article, .list-item",
       title: "h2 a, h3 a, h4 a, .game-title a, .post-title a, .entry-title a, .title a",
       link: "h2 a, h3 a, h4 a, .game-title a, .post-title a, .entry-title a, .title a, a[href]",
       image: "img[data-src], img[data-original], img[data-lazy-src], img[data-echo], img[src]",
@@ -34,7 +34,7 @@ const ADAPTERS = Object.freeze({
     ],
     detailPaths: [/^\/(?:game|games|detail|article|post|resource|item|p)\//i, /\.html?$/i],
     selectors: {
-      card: ".game-card, .game-item, .resource-card, .resource-item, .post-item, .new-item, .list-item, article",
+      card: ".game-card, .game-item, .game-list-item, .games-item, .resource-card, .resource-item, .post-item, .post, .new-item, .item, .list-item, article",
       title: "h2 a, h3 a, h4 a, .game-title a, .resource-title a, .post-title a, .entry-title a, .title a",
       link: "h2 a, h3 a, h4 a, .game-title a, .resource-title a, .post-title a, .entry-title a, .title a, a[href]",
       image: "img[data-src], img[data-original], img[data-lazy-src], img[data-echo], img[src]",
@@ -52,7 +52,7 @@ const ADAPTERS = Object.freeze({
     ],
     detailPaths: [/\.html?$/i, /^\/index\.php$/i],
     selectors: {
-      card: ".shortstory, .shortstory-item, .short-story, .post-item, .news-item, article",
+      card: ".shortstory, .shortstory-item, .short-story, .post-item, .news-item, .item, article",
       title: ".shortstory-title a, .shortstory__title a, .entry-title a, h2 a, h3 a, .title a",
       link: ".shortstory-title a, .shortstory__title a, .entry-title a, h2 a, h3 a, .title a, a[href]",
       image: "img[data-src], img[data-original], img[data-lazy-src], img[src]",
