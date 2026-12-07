@@ -21,7 +21,7 @@ test("search includes every published PC/mobile game with an active validated BY
   const healthBlock = worker.match(/if \(url\.pathname === "\/api\/health"\) \{([\s\S]*?)\n      \}/)?.[1];
   assert.ok(healthBlock, "health endpoint must remain present");
   assert.match(healthBlock, /schema: "not_checked"/);
-  assert.doesNotMatch(healthBlock, /ensureCatalogSeed|COUNT\\(/);
+  assert.doesNotMatch(healthBlock, /ensureCatalogSeed|COUNT\(/);
   assert.match(worker, /!isLikelyDetailUrl\("byrut", sourceUrl\.href\)\) continue/);
   assert.match(worker, /version: "3.0.7"/);
 });
