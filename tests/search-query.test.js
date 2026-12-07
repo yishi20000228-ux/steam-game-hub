@@ -21,7 +21,7 @@ test("search includes every published PC/mobile game with an active validated BY
   assert.match(worker, /searchable_games:\s*Number\(counts\?\.searchable_games/);
   assert.match(worker, /database_games:\s*Number\(counts\?\.database_games/);
   assert.match(worker, /!isLikelyDetailUrl\("byrut", sourceUrl\.href\)\) continue/);
-  assert.match(worker, /version: "3\.0\.6"/);
+  assert.match(worker, /version: "3.0.7"/);
 });
 
 test("Steam remains a single direct external store entry", () => {
