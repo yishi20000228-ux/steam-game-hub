@@ -60,6 +60,26 @@
       const translationNotice = game.translation_status === "pending"
         ? '<p class="detail-translation-pending">简体中文资料仍在补全，部分内容暂时显示原文。</p>'
         : "";
+      const downloadTypeLabels = { magnet: "磁力链接", torrent: "种子文件", direct: "直链下载", cloud: "网盘链接" };
+      const downloadItems = (Array.isArray(game.downloads) ? game.downloads : []).filter((item) => {
+        const value = String(item.url || "");
+        if (item.type === "magnet") return /^magnet:\\?xt=urn:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})/i.test(value);
+        try { return new URL(value).protocol === "https:"; } catch { return false; }
+      });
+      const downloadSection = [
+        '<section id="downloads" class="detail-content-panel detail-download-panel">',
+        '<div class="detail-section-heading"><div><span>DOWNLOAD OPTIONS</span><h2>下载选项</h2></div></div>',
+        downloadItems.length ? '<div class="detail-download-list">' + downloadItems.map((item) => {
+          const type = downloadTypeLabels[item.type] || "下载链接";
+          const magnet = item.type === "magnet";
+          const size = Number(item.size_bytes) > 0 ? " · " + (Number(item.size_bytes) / 1073741824).toFixed(2) + " GB" : "";
+          const version = item.version ? " · " + esc(item.version) : "";
+          const action = magnet ? "打开磁力链接" : item.type === "torrent" ? "下载种子" : "打开下载链接";
+          const target = magnet ? "" : ' target="_blank" rel="noopener noreferrer"';
+          return '<article class="detail-download-card"><div class="detail-download-meta"><span class="detail-download-kind">' + type + '</span><strong>' + esc(item.file_name || "游戏文件") + '</strong><small>' + esc(item.platform || "PC") + version + size + '</small></div><a class="detail-download-button" href="' + esc(item.url) + '"' + target + '>' + action + '</a></article>';
+        }).join("") + '</div><p class="detail-download-warning">下载链接来自第三方网站，本站未对文件进行安全扫描。请自行核对文件并使用安全软件检查。</p>' : '<p class="detail-download-empty">暂未采集到可用下载链接。采集器会在后续任务中继续检查。</p>',
+        '</section>'
+      ].join("");
       root.innerHTML = `
         <section class="detail-hero">
           <div class="detail-hero-glow"></div>
@@ -73,7 +93,7 @@
         </section>
 
         <nav class="detail-section-nav" aria-label="详情页导航">
-          <a href="#overview">简介</a><a href="#instructions">操作说明</a>
+          <a href="#overview">简介</a><a href="#instructions">操作说明</a><a href="#downloads">下载</a>
         </nav>
 
         <div class="detail-content-grid detail-content-grid-single">
@@ -90,6 +110,7 @@
               ${instructions}
               ${originalInstructions}
             </section>
+            ${downloadSection}
           </div>
 
         </div>
