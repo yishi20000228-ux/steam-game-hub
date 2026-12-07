@@ -95,7 +95,7 @@
         const sourceSearchLinks = sourceCatalog.map((source) => {
           try {
             const domain = new URL(source.homepage).hostname.replace(/^www[.]/i, "");
-            const searchUrl = "https://www.google.com/search?q=" + encodeURIComponent("site:" + domain + " " + query);
+            const searchUrl = "https://www.baidu.com/s?wd=" + encodeURIComponent("site:" + domain + " " + query);
             return `<a class="source-chip" href="${escapeHtml(searchUrl)}" target="_blank" rel="noopener noreferrer">打开 ${escapeHtml(source.name)} ↗</a>`;
           } catch { return ""; }
         }).join("");
