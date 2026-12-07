@@ -69,12 +69,15 @@ test("translation queue includes instructions-only records and advances in bound
   assert.match(worker, /await enrichMissingGameTranslations\(env, 3\)/);
 });
 
-test("detail page never displays a BYRUTOR source-page link", () => {
+test("game detail hides source pages and renders validated download options", () => {
   assert.doesNotMatch(worker, /source_page_url:/);
   assert.doesNotMatch(gamePage, /source_page_url|来源页面|BYRUTOR 来源/);
   assert.match(gamePage, /查看简介原文/);
   assert.match(gamePage, /查看操作说明原文/);
-  assert.match(gamePage, /暂未找到可验证的授权下载入口/);
+  assert.match(gamePage, /暂未采集到可用下载链接/);
+  assert.match(gamePage, /game\\.downloads/);
+  assert.match(worker, /normalizeDownloadTarget/);
+  assert.match(worker, /d\\.is_authorized=1 AND d\\.status='active'/);
   assert.equal(gamePage.includes("/api/download/"), false);
 });
 
