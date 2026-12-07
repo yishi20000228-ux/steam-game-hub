@@ -83,7 +83,12 @@ for (let attempt = 1; attempt <= attempts; attempt++) {
         searchableGames: health.searchable_games,
         enabledSources: health.enabled_sources,
         sources: health.sources,
-        searchEndpoint: "ok",\n        catalogueEndpoint: "ok",\n        detailEndpoint: "ok",\n        sampleGameTitle: sampleGame.title,\n        sampleDownloadCount: detail.downloads.length,\n        sampleHasTorrent: Boolean(firstTorrent),
+        searchEndpoint: "ok",
+        catalogueEndpoint: "ok",
+        detailEndpoint: "ok",
+        sampleGameTitle: sampleGame.title,
+        sampleDownloadCount: detail.downloads.length,
+        sampleHasTorrent: Boolean(firstTorrent),
         sourcesEndpoint: "ok",
         translationCoverage: translation
       }, null, 2));
