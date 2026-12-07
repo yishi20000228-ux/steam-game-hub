@@ -26,7 +26,7 @@
   try{
    const res=await fetch("/api/sources"),data=await res.json();source=(data.items||[]).find(x=>x.slug===slug);
    if(!source)throw new Error("资源站不存在或已停用");
-   title.textContent=source.name+" · 游戏资源";desc.textContent="在 "+source.name+" 的已收录目录中独立搜索，查看完整游戏介绍、资源版本与下载信息。";
+   title.textContent=source.name+" · 游戏资源";desc.textContent="浏览 "+source.name+" 已收录的游戏，关键词请使用首页统一搜索框。";
    document.title=source.name+" · 游戏资源目录";load();
   }catch(e){title.textContent="资源站暂不可用";desc.textContent=e.message;status.textContent=e.message;grid.innerHTML='<div class="state-card">'+esc(e.message)+'</div>';}
  }
