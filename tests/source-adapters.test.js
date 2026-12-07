@@ -6,7 +6,10 @@ import {
   getSourceAdapterSelectors,
   isCatalogListingUrl,
   isLikelyDetailUrl,
-  sourceIsMetadataOnly
+  sourceIsMetadataOnly,
+  sourceAllowsDownloadLinks,
+  getSourceDownloadHosts,
+  isKnownCloudShareUrl
 } from "../src/source-adapters.js";
 
 test("XKKGame adapter includes configured public catalogs and sitemap", () => {
@@ -64,4 +67,20 @@ test("catalog URL builder rejects non-HTTPS and deduplicates URLs", () => {
   });
   assert.equal(urls.includes("http://evil.example/"), false);
   assert.equal(urls.filter((url) => url === "https://www.xkkgame.com/category/pcgames").length, 1);
+});
+
+test("authorized providers are recognized as cloud share pages, not direct files", () => {
+  assert.equal(isKnownCloudShareUrl("xkkgame", "https://pan.baidu.com/s/abc123"), true);
+  assert.equal(isKnownCloudShareUrl("xkkgame", "https://pan.quark.cn/s/abc123"), true);
+  assert.equal(isKnownCloudShareUrl("gamebzk", "https://www.123pan.com/s/abc123"), true);
+  assert.equal(isKnownCloudShareUrl("xkkgame", "https://example.com/download/game.zip"), false);
+  assert.equal(sourceAllowsDownloadLinks("xkkgame", false), true);
+  assert.equal(sourceAllowsDownloadLinks("gamebzk", false), true);
+  assert.equal(sourceAllowsDownloadLinks("byrut", true), false);
+});
+
+test("BYRUTOR cannot inherit file or cloud hosts from the general allowlist", () => {
+  const hosts = getSourceDownloadHosts("byrut", ["byrutgame.org"], ["files.example"]);
+  assert.deepEqual(hosts, ["files.example"]);
+  assert.equal(isKnownCloudShareUrl("byrut", "https://pan.baidu.com/s/abc123"), false);
 });
