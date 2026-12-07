@@ -36,7 +36,8 @@
       const cover = game.cover
         ? `<img class="detail-poster-image" src="${esc(game.cover)}" alt="${esc(game.title)}" fetchpriority="high" decoding="async" onerror="this.remove();this.parentElement.querySelector('.detail-poster-fallback').hidden=false">${coverFallback.replace('class="detail-poster-fallback', 'class="detail-poster-fallback').replace('role="img"', 'hidden="hidden" role="img')}`
         : coverFallback;
-      const tags = (game.tags || []).map((tag) =>
+      const platformTags = new Set(["PC", "PC游戏", "Windows", "Mobile", "手机游戏", "手机", "安卓游戏", "手游", "Android"]);
+      const tags = (game.tags || []).filter((tag) => !platformTags.has(String(tag).trim())).map((tag) =>
         `<a class="detail-tag" href="/?tag=${encodeURIComponent(tag)}">${esc(tag)}</a>`
       ).join("");
       const originalName = game.title_original || game.title_en || "";
