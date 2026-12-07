@@ -1,4 +1,5 @@
 name = "steam-game-hub"
+account_id = "9f2279910199bc578f342425a27b0701"
 main = "src/worker.js"
 compatibility_date = "2026-12-05"
 workers_dev = true
