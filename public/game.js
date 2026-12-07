@@ -80,7 +80,7 @@
       const isCatalogUrl = (value) => {
         try {
           const parsed = new URL(value);
-          return /\\/(?:category|tag|author|search|page|feed)(?:\\/|$)/i.test(parsed.pathname) ||
+          return /\/(?:category|tag|author|search|page|feed)(?:\/|$)/i.test(parsed.pathname) ||
             /[?&](?:s|cat|category|paged|page)=/i.test(parsed.search);
         } catch { return true; }
       };
