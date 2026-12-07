@@ -58,8 +58,6 @@ body{background:#f5f7fb;color:#172033}
 .tag-row{justify-content:flex-start;max-width:1120px;gap:8px;margin-top:16px}
 .tag-chip{border-color:#ffffff45;background:#ffffff14;padding:7px 12px;font-size:12px}
 .tag-chip:hover,.tag-chip.active{background:#fff;color:#172033}
-.source-directory{max-width:1120px!important;max-height:34px;overflow:hidden;opacity:.82}
-.source-directory .source-chip{padding:6px 9px;border:1px solid #ffffff30;background:#101a2d99;font-size:10px}
 .hero-tools{justify-content:flex-start;margin-top:12px}
 .main-content{max-width:1320px;padding:42px 28px 76px;background:#f5f7fb}
 .results-head{align-items:center;margin-bottom:22px}
@@ -476,3 +474,8 @@ button,a,select,input{ -webkit-tap-highlight-color:transparent }
   .detail-hero-inner { grid-template-columns: minmax(76px, 28%) minmax(0,1fr)!important; }
   .detail-source-grid { grid-template-columns:minmax(0,1fr)!important; }
 }
+
+.detail-content-grid-single{grid-template-columns:minmax(0,1fr)!important;max-width:980px}
+.detail-content-grid-single .detail-main-column{max-width:100%}
+.detail-hero-bottom,.detail-hero-cta,.detail-route-column{display:none!important}
+.generated-cover-meta{display:none!important}
