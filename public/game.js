@@ -59,7 +59,7 @@
     return `<article class="source-route-card authorized-card">
       <div class="source-route-mark verified-mark">✓</div>
       <div class="source-route-copy"><strong>${esc(download.source_name)}</strong><span>${esc(download.file_name)}</span><small>已授权文件 · ${esc(metadata || "文件信息由来源提供")}</small>${checksum}</div>
-      <div class="source-route-actions"><a class="route-action primary" href="/api/download/${Number(download.id)}">本站下载 ↓</a></div>
+      <div class="source-route-actions"><a class="route-action primary" href="${esc(download.direct_url)}" target="_blank" rel="noopener noreferrer">浏览器直连下载 ↓</a></div>
     </article>`;
   };
   const empty = (message) => `<div class="route-empty-state">${esc(message)}</div>`;
@@ -98,7 +98,7 @@
       const heroAction = primarySource
         ? `<button type="button" class="detail-hero-cta" data-source-slug="${esc(primarySource.slug)}" data-frame-url="${esc(primarySource.source_url)}" data-frame-title="${esc(game.title)}" data-frame-mode="source">本站内查看资源 ↗</button>`
         : (authorized[0]
-          ? `<a class="detail-hero-cta" href="/api/download/${Number(authorized[0].id)}">本站下载游戏 ↓</a>`
+          ? `<a class="detail-hero-cta" href="${esc(authorized[0].direct_url)}" target="_blank" rel="noopener noreferrer">浏览器直连下载游戏 ↓</a>`
           : '<a class="detail-hero-cta muted" href="#routes">查看可用路线</a>');
       const description = game.description
         ? `<p>${esc(game.description)}</p>`
@@ -159,7 +159,7 @@
           <aside id="routes" class="detail-route-column">
             <section class="detail-route-panel">
               <div class="detail-section-heading"><div><span>DOWNLOAD OPTIONS</span><h2>下载路线</h2></div><b>${downloadSources.length + authorized.length}</b></div>
-              <p class="route-panel-intro">优先使用本站授权下载；其他资源站详情页会在本站内嵌打开。源站禁止嵌入时可使用备用入口。</p>
+              <p class="route-panel-intro">授权直链由浏览器直接连接资源站，不经过本站服务器；其他资源站可打开原站查看下载方式。网盘资源请在对应网盘完成下载。</p>
               <div class="route-card-list">${downloadContent || empty("暂未采集到可用的 PC / 手机游戏下载页面。")}</div>
             </section>
 
