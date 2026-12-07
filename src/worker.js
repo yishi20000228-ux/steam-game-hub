@@ -2394,7 +2394,7 @@ async function enrichMissingGameMetadata(env, limit = 2) {
 
 function extractJsonNextPageUrl(body, headers, currentUrl) {
   const linkHeader = headers?.get?.("link") || "";
-  const headerNext = linkHeader.match(/<([^>]+)>\\s*;\\s*rel=["']?next["']?/i)?.[1];
+  const headerNext = linkHeader.match(/<([^>]+)>\s*;\s*rel=["']?next["']?/i)?.[1];
   if (headerNext) {
     const candidate = absoluteUrl(headerNext, currentUrl);
     if (candidate && candidate !== currentUrl) return candidate;
@@ -2419,7 +2419,7 @@ function extractJsonNextPageUrl(body, headers, currentUrl) {
     for (const key of nextKeys) {
       let value = object[key];
       if (value && typeof value === "object") value = value.href || value.url || value.link || "";
-      if (typeof value !== "string" || !value.trim() || !/^(?:https?:\\/\\/|\\/|\\?)/i.test(value.trim())) continue;
+      if (typeof value !== "string" || !value.trim() || !/^(?:https?:\/\/|\/|\?)/i.test(value.trim())) continue;
       const candidate = absoluteUrl(value.trim(), currentUrl);
       if (candidate && candidate !== currentUrl) return candidate;
     }
