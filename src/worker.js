@@ -1546,6 +1546,75 @@ async function discoverWordPressApiUrls(source, base, hosts) {
   }
 }
 
+// Source-specific catalogue adapters. These extract game/article records only;
+// they never treat a catalogue URL as a game detail URL or a page link as a file download.
+async function parseWordPressCardCatalog(response, source, base, selectors) {
+  const hosts = parseJsonArray(source.feed_hosts_json);
+  const records = [];
+  let active = null;
+  const selector = selectors.join(",");
+  const rewriter = new HTMLRewriter().on(selector, {
+    element(element) {
+      const href = element.getAttribute("href") || "";
+      const raw = absoluteUrl(href, base);
+      const url = safeHttpsUrl(raw, true);
+      const record = url && hostAllowed(url, hosts)
+        ? { source_url: url.href, title: "", cover_url: "" } : null;
+      active = record;
+      element.onEndTag(() => {
+        if (active !== record) return;
+        active = null;
+        if (!record) return;
+        const title = cleanString(record.title, 200);
+        const path = new URL(record.source_url).pathname;
+        const ignored = /^(首页|home|登录|注册|搜索|分类|更多|下一页|上一页)$/i.test(title);
+        const listing = /\/(?:category|tag|author|search|page|feed|wp-json)(?:\/|$)/i.test(path);
+        if (title.length >= 2 && !ignored && !listing && path !== "/") records.push({ ...record, title });
+      });
+    },
+    text(chunk) { if (active) active.title += chunk.text; }
+  }).on("a img", {
+    element(element) {
+      if (!active) return;
+      const raw = element.getAttribute("data-src") || element.getAttribute("data-original") ||
+        element.getAttribute("data-lazy-src") || element.getAttribute("src") || "";
+      if (raw && !active.cover_url) active.cover_url = absoluteUrl(raw, base);
+      if (!active.title && element.getAttribute("alt")) active.title = element.getAttribute("alt");
+    }
+  });
+  await rewriter.transform(response).text();
+  const seen = new Set();
+  return records.filter((item) => !seen.has(item.source_url) && seen.add(item.source_url)).slice(0, 100).map((item) => ({
+    title: item.title, description: "", cover_url: item.cover_url || null,
+    category: source.slug === "xkkgame" ? "游戏资源" : "游戏",
+    game_type: "pc", source_slug: source.slug, source_url: item.source_url,
+    tags: [], downloads: []
+  }));
+}
+
+async function parseSourceCatalog(response, source, base) {
+  const body = await response.clone().text();
+  const jsonItems = parseJsonCatalog(body, source, base);
+  if (jsonItems.length) return jsonItems;
+  if (source.slug === "xkkgame") {
+    const specific = await parseWordPressCardCatalog(response.clone(), source, base, [
+      "article h2 a[href]", "article h3 a[href]", ".entry-title a[href]",
+      ".post-title a[href]", ".game-card a[href]", ".game-item a[href]",
+      ".resource-card a[href]", ".resource-item a[href]"
+    ]);
+    if (specific.length) return specific;
+  }
+  if (source.slug === "gamebzk") {
+    const specific = await parseWordPressCardCatalog(response.clone(), source, base, [
+      "article h2 a[href]", "article h3 a[href]", ".entry-title a[href]",
+      ".post-title a[href]", ".game-card a[href]", ".game-item a[href]",
+      ".post-item a[href]", ".list-item a[href]"
+    ]);
+    if (specific.length) return specific;
+  }
+  return parseHtmlCatalog(response, source, base);
+}
+
 async function parseHtmlCatalog(response, source, baseOverride) {
   let selectors;
   try { selectors = JSON.parse(source.html_selectors_json || "{}"); } catch { selectors = {}; }
@@ -2295,7 +2364,7 @@ async function collectFeeds(env, onlySourceSlug = null) {
               apiDiscoveryAttempted = true;
             }
             const jsonItems = parseJsonCatalog(body, source, pageUrl);
-            const pageItems = jsonItems.length ? jsonItems : await parseHtmlCatalog(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), source, pageUrl);
+            const pageItems = jsonItems.length ? jsonItems : await parseSourceCatalog(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }), source, pageUrl);
             items.push(...pageItems.map((item) => ({ ...item, catalog_url: catalogUrl, game_type: inferGamePlatforms(item, source.slug, catalogUrl).includes("mobile") ? "mobile" : item.game_type, cover_source_slug: source.slug,
               // A catalog/detail URL is not automatically a playable game URL.
               // Only an explicitly extracted play_url/game_url/embed_url can enter the online-play field.
