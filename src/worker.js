@@ -300,55 +300,6 @@ async function imageProxy(id, env, ctx) {
   }
 }
 
-async function downloadProxy(request, id, env) {
-  const row = await env.DB.prepare(`
-    SELECT d.*, s.slug AS source_slug, s.feed_hosts_json, s.download_hosts_json, s.request_referer, s.homepage
-    FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug
-    WHERE d.id=? AND s.enabled=1 AND d.status='active' AND d.is_authorized=1
-  `).bind(id).first();
-  if (!row) return json({ error: "下载资源不存在或未标记为已授权" }, 404);
-  const target = safeHttpsUrl(row.upstream_url);
-  const hosts = getSourceDownloadHosts(row.source_slug, parseJsonArray(row.feed_hosts_json), parseJsonArray(row.download_hosts_json));
-  if (!target || !hostAllowed(target, hosts)) return json({ error: "下载源不在授权主机白名单中" }, 403);
-  if (isKnownCloudShareUrl(row.source_slug, target.href)) return json({ error: "网盘分享不能通过本站直连下载" }, 400);
-
-  const headers = new Headers({ "Accept": "*/*" });
-  const range = request.headers.get("Range");
-  if (range) {
-    if (!/^bytes=\d*-\d*(,\s*\d*-\d*)*$/.test(range) || range.length > 200) return json({ error: "Range 请求格式无效" }, 416);
-    headers.set("Range", range);
-  }
-  const ifRange = request.headers.get("If-Range");
-  if (ifRange) headers.set("If-Range", ifRange.slice(0, 200));
-  // 仅在资源站的授权/技术文档明确要求时配置 request_referer；不做通用防盗链绕过。
-  if (row.request_referer) {
-    const referer = safeHttpsUrl(row.request_referer);
-    const sourceHost = new URL(row.homepage).hostname;
-    if (!referer || !hostAllowed(referer, [sourceHost])) return json({ error: "来源 Referer 不属于配置的资源站域名" }, 500);
-    headers.set("Referer", referer.href);
-  }
-  try {
-    // 保持 response.body 为 ReadableStream；绝不调用 arrayBuffer()/blob()，避免把大文件整体载入内存。
-    const upstream = await fetchAllowlisted(target.href, hosts, headers, 4, request.method);
-    if (![200, 206, 416].includes(upstream.status)) return json({ error: `下载源返回 HTTP ${upstream.status}` }, 502);
-    const out = new Headers({
-      "content-type": (row.mime_type && row.mime_type !== "application/octet-stream") ? row.mime_type : (upstream.headers.get("content-type") || "application/octet-stream"),
-      "content-disposition": contentDisposition(safeFilename(row.file_name)),
-      "cache-control": "private, no-store",
-      "x-content-type-options": "nosniff",
-      "accept-ranges": upstream.headers.get("accept-ranges") || "bytes",
-    });
-    for (const header of ["content-length", "content-range", "etag", "last-modified"]) {
-      const value = upstream.headers.get(header);
-      if (value) out.set(header, value);
-    }
-    return new Response(request.method === "HEAD" ? null : upstream.body, { status: upstream.status, headers: out });
-  } catch (error) {
-    return json({ error: `下载代理失败：${error.message}` }, 502);
-  }
-}
-
-
 function proxyRouteFor(slug, targetUrl) {
   const encoded = encodeURIComponent(targetUrl);
   return slug === "steam" ? "/api/steam/page?url=" + encoded : "/api/source-proxy/" + encodeURIComponent(slug) + "?url=" + encoded;
