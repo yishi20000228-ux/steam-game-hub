@@ -175,8 +175,7 @@ async function searchGames(request, env, ctx) {
     SELECT g.id, g.slug, g.title, g.title_en, substr(g.description, 1, 240) AS description, g.localized_json, g.cover_url, g.category,
       g.play_url, g.embed_allowed, g.updated_at,
       (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags,
-      (SELECT COUNT(*) FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources ds ON ds.slug=gs.source_slug WHERE gs.game_id=g.id AND ds.enabled=1 AND d.status='active' AND d.is_authorized=1) AS download_count,
-      (SELECT MIN(d.id) FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources ds ON ds.slug=gs.source_slug WHERE gs.game_id=g.id AND ds.enabled=1 AND d.status='active' AND d.is_authorized=1) AS first_download_id
+
     FROM games g WHERE ${whereSql}
     ORDER BY g.updated_at DESC, g.id DESC LIMIT ? OFFSET ?
   `).bind(...binds, limit, offset);
@@ -188,8 +187,6 @@ async function searchGames(request, env, ctx) {
     return {
       ...publicGame,
       cover: row.cover_url ? `/api/image/${row.id}` : null,
-      first_download_id: row.first_download_id || null,
-      download_count: Number(row.download_count || 0),
     };
   });
   let finalItems = items;
@@ -229,7 +226,6 @@ async function getGame(slug, env, ctx, request) {
     FROM games g WHERE g.slug=? AND g.status='published'
   `).bind(slug).first();
   if (!row) return json({ error: "游戏不存在" }, 404);
-  const downloadRows = await env.DB.prepare(`SELECT d.id, d.upstream_url, d.file_name, d.mime_type, d.size_bytes, d.version, d.platform, d.architecture, d.sha256, d.package_name, s.name AS source_name, s.slug AS source_slug, s.feed_hosts_json, s.download_hosts_json FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND s.enabled=1 AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all();
   const rawTags = row.tags ? row.tags.split("|").filter(Boolean) : [];
   const localized = localizeGameRow(row, rawTags);
   const { localized_json, ...publicGame } = localized;
@@ -241,14 +237,7 @@ async function getGame(slug, env, ctx, request) {
     instructions: localized.instructions || "",
     cover: row.cover_url ? `/api/image/${row.id}` : null,
     tags: localized.tags || [],
-    downloads: (downloadRows.results || []).map((download) => {
-      const target = safeHttpsUrl(download.upstream_url);
-      const allowedHosts = getSourceDownloadHosts(download.source_slug, parseJsonArray(download.feed_hosts_json), parseJsonArray(download.download_hosts_json));
-      const directUrl = target && hostAllowed(target, allowedHosts) ? target.href : null;
-      const downloadType = target && isKnownCloudShareUrl(download.source_slug, target.href) ? "cloud" : "direct";
-      const { upstream_url, download_hosts_json, feed_hosts_json, source_slug, ...publicDownload } = download;
-      return { ...publicDownload, direct_url: directUrl, download_type: downloadType };
-    }).filter((download) => download.download_type !== "cloud" && download.direct_url && download.id)
+
   }, 200, { "cache-control": "public, max-age=120, stale-while-revalidate=300" });
   ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
   return response;
@@ -2321,9 +2310,9 @@ const TRANSLATION_ENDPOINTS = [
   "https://libretranslate.de/translate"
 ];
 
-async function translateRussianToChinese(value) {
+async function translateToSimplifiedChinese(value) {
   const input = cleanString(value, 3000);
-  if (!input || !containsCyrillic(input)) return "";
+  if (!input || !needsSimplifiedChinese(input)) return "";
   for (const endpoint of TRANSLATION_ENDPOINTS) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 6500);
@@ -2331,7 +2320,7 @@ async function translateRussianToChinese(value) {
       const response = await fetch(endpoint, {
         method: "POST",
         headers: { "content-type": "application/json", "accept": "application/json" },
-        body: JSON.stringify({ q: input, source: "ru", target: "zh", format: "text" }),
+        body: JSON.stringify({ q: input, source: "auto", target: "zh", format: "text" }),
         signal: controller.signal
       });
       if (!response.ok) continue;
@@ -2367,9 +2356,9 @@ async function enrichMissingGameTranslations(env, limit = 1) {
     let failed = false;
     let foundRussian = false;
     for (const [key, value] of [["title", row.title], ["description", row.description], ["instructions", row.instructions], ["category", row.category]]) {
-      if (!containsCyrillic(value) || localized[key]) continue;
+      if (!needsSimplifiedChinese(value) || localized[key]) continue;
       foundRussian = true;
-      const result = await translateRussianToChinese(value);
+      const result = await translateToSimplifiedChinese(value);
       if (!result) { failed = true; break; }
       localized[key] = result;
       if (key === "title") localized.original_title = row.title;
@@ -2378,9 +2367,9 @@ async function enrichMissingGameTranslations(env, limit = 1) {
       const tagList = row.tags.split("|").filter(Boolean);
       const translatedTags = [];
       for (const tag of tagList.slice(0, 8)) {
-        if (!containsCyrillic(tag)) { translatedTags.push(tag); continue; }
+        if (!needsSimplifiedChinese(tag)) { translatedTags.push(tag); continue; }
         foundRussian = true;
-        const result = await translateRussianToChinese(tag);
+        const result = await translateToSimplifiedChinese(tag);
         if (!result) { failed = true; break; }
         translatedTags.push(result);
       }
@@ -2827,7 +2816,6 @@ export default {
       }
       if (url.pathname.startsWith("/api/game/") && request.method === "GET") return getGame(decodeURIComponent(url.pathname.split("/").pop()), env, ctx, request);
       if (url.pathname.startsWith("/api/image/") && request.method === "GET") return imageProxy(Number(url.pathname.split("/").pop()), env, ctx);
-      if (url.pathname.startsWith("/api/download/") && ["GET","HEAD"].includes(request.method)) return downloadProxy(request, Number(url.pathname.split("/").pop()), env);
       if (url.pathname === "/api/admin/import" && request.method === "POST") return adminImport(request, env);
       if (url.pathname === "/api/admin/collect" && request.method === "POST") return adminCollect(request, env);
       return json({ error: "API 路由不存在" }, 404);
