@@ -2345,7 +2345,7 @@ async function enrichMissingGameTranslations(env, limit = 3) {
     // One translation request per game per cron tick keeps the batch bounded.
     const candidate = fields.find(([key, value]) => needsSimplifiedChinese(value) && !localized[key]);
     const rawTags = row.tags ? row.tags.split("|").filter(Boolean).slice(0, 8) : [];
-    const translatedTags = Array.isArray(localized.tags) ? [...localized.tags] : [...rawTags];
+    const translatedTags = Array.isArray(localized.tags) ? localized.tags.slice(0, 8) : [...rawTags];
     let failed = false;
     if (candidate) {
       const [key, value, originalKey] = candidate;
@@ -2383,7 +2383,7 @@ async function enrichMissingGameTranslations(env, limit = 3) {
       const stillNeedsTagTranslation = rawTags.some((tag, index) =>
         needsSimplifiedChinese(tag) && (!translatedTags[index] || translatedTags[index] === tag));
       localized.done = !stillNeedsTranslation && !stillNeedsTagTranslation;
-      if (localized.tags?.length) localized.tags = localized.tags.concat(rawTags.slice(8));
+      if (rawTags.length) localized.tags = translatedTags.concat(rawTags.slice(8));
     }
     await env.DB.prepare("UPDATE games SET localized_json=? WHERE id=?")
       .bind(JSON.stringify(localized), row.id).run();
