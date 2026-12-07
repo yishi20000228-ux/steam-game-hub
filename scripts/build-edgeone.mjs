@@ -18,12 +18,13 @@ rmSync(outputDir, { recursive: true, force: true });
 mkdirSync(outputDir, { recursive: true });
 cpSync(publicDir, outputDir, { recursive: true });
 
-// Keep the administration console on the protected Cloudflare Worker only.
+// Keep admin and retired browser-game assets out of the public deployment.
 for (const file of ["admin.html", "admin.js", "import-template.json"]) {
   rmSync(resolve(outputDir, file), { force: true });
 }
-if (existsSync(resolve(outputDir, "admin.html")) || existsSync(resolve(outputDir, "admin.js"))) {
-  throw new Error("Admin assets must not be present in the public EdgeOne build.");
+rmSync(resolve(outputDir, "arcade"), { recursive: true, force: true });
+if (existsSync(resolve(outputDir, "admin.html")) || existsSync(resolve(outputDir, "admin.js")) || existsSync(resolve(outputDir, "arcade"))) {
+  throw new Error("Admin and retired arcade assets must not be present in the public EdgeOne build.");
 }
 
 console.log("EdgeOne static output created in dist/.");
