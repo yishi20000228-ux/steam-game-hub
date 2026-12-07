@@ -84,3 +84,8 @@ test("BYRUTOR cannot inherit file or cloud hosts from the general allowlist", ()
   assert.deepEqual(hosts, ["files.example"]);
   assert.equal(isKnownCloudShareUrl("byrut", "https://pan.baidu.com/s/abc123"), false);
 });
+
+test("explicit future source authorization remains supported", () => {
+  assert.equal(sourceAllowsDownloadLinks("future-source", true), true);
+  assert.deepEqual(getSourceDownloadHosts("future-source", ["source.example"], ["cdn.example"]), ["cdn.example"]);
+});
