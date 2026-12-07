@@ -1885,20 +1885,16 @@ async function parseHtmlMetadata(response, base) {
 }
 
 async function parseHtmlDownloads(response, base, source) {
-  const hosts = getSourceDownloadHosts(
-    source.slug,
-    parseJsonArray(source.feed_hosts_json),
-    parseJsonArray(source.download_hosts_json)
-  );
+  const hosts = getSourceDownloadHosts(source.slug, parseJsonArray(source.feed_hosts_json), parseJsonArray(source.download_hosts_json));
   if (!hosts.length || !sourceAllowsDownloadLinks(source.slug, source.download_links_authorized)) return [];
   const found = [];
   let current = null;
-  const rewriter = new HTMLRewriter().on("a[href]", {
+  const rewriter = new HTMLRewriter().on("a[href],a[data-href],a[data-url]", {
     element(element) {
       current = {
-        href: absoluteUrl(element.getAttribute("href") || "", base),
-        label: "",
-        file_name: cleanString(element.getAttribute("download") || element.getAttribute("data-filename") || element.getAttribute("title") || "", 180),
+        href: element.getAttribute("href") || element.getAttribute("data-href") || element.getAttribute("data-url") || "",
+        label: cleanString(element.getAttribute("aria-label") || element.getAttribute("title") || "", 300),
+        file_name: cleanString(element.getAttribute("download") || element.getAttribute("data-filename") || "", 180),
         size_bytes: element.getAttribute("data-size") || element.getAttribute("data-filesize") || "",
         version: cleanString(element.getAttribute("data-version") || "", 64),
         platform: cleanString(element.getAttribute("data-platform") || "", 32),
@@ -1908,37 +1904,23 @@ async function parseHtmlDownloads(response, base, source) {
       };
       element.onEndTag(() => {
         if (!current) return;
-        const url = safeHttpsUrl(current.href);
-        if (url && hostAllowed(url, hosts)) {
-          const path = url.pathname.toLowerCase();
-          const isFile = /\.(zip|7z|rar|001|exe|msi|iso|apk|xapk|apkm|apks|obb|dmg|pkg|torrent|tar|gz|bz2|xz|pdf)(?:$|\.)/i.test(path);
-          const isDownloadRoute = /download|attachment|\bfile\b/i.test(path) && /下载|download|网盘|安装包|文件/i.test(current.label);
-          const isCloudShare = isKnownCloudShareUrl(source.slug, url.href);
-          if (isFile || isDownloadRoute || isCloudShare) {
-            let filename = current.file_name || (isCloudShare ? "网盘分享链接" : (path.split("/").filter(Boolean).pop() || "download.bin"));
-            try { filename = decodeURIComponent(filename); } catch {}
-            const rawSize = String(current.size_bytes || "").replace(/,/g, "").trim();
-            const directSize = Number(rawSize);
-            const sizeMatch = rawSize.match(/^([0-9]+(?:\.[0-9]+)?)\s*(B|KB|MB|GB|TB)?$/i);
-            const sizeUnit = (sizeMatch?.[2] || "B").toUpperCase();
-            const sizeMultiplier = ({B:1,KB:1024,MB:1048576,GB:1073741824,TB:1099511627776})[sizeUnit] || 1;
-            const parsedSize = Number.isFinite(directSize) && directSize > 0
-              ? Math.round(directSize)
-              : (sizeMatch ? Math.round(Number(sizeMatch[1]) * sizeMultiplier) : null);
-            found.push({
-              url: url.href,
-              file_name: safeFilename(filename),
-              mime_type: isCloudShare ? "text/html" : "application/octet-stream",
-              size_bytes: Number.isFinite(parsedSize) && parsedSize > 0 ? Math.round(parsedSize) : null,
-              version: current.version,
-              platform: current.platform,
-              architecture: current.architecture,
-              sha256: /^[a-f0-9]{64}$/i.test(current.sha256) ? current.sha256.toLowerCase() : "",
-              package_name: current.package_name,
-              authorized: true,
-              source_slug: source.slug
-            });
-          }
+        const label = cleanString(current.label, 300);
+        const normalized = normalizeDownloadTarget(source.slug, current.href, base, hosts, label);
+        if (normalized) {
+          let filename = current.file_name || (normalized.type === "torrent" || normalized.type === "magnet" ? "游戏种子.torrent" : (new URL(normalized.url).pathname.split("/").filter(Boolean).pop() || "游戏文件"));
+          try { filename = decodeURIComponent(filename); } catch {}
+          const rawSize = String(current.size_bytes || "").replace(/,/g, "").trim();
+          const directSize = Number(rawSize);
+          const sizeMatch = rawSize.match(/^([0-9]+(?:\\.[0-9]+)?)\\s*(B|KB|MB|GB|TB)?$/i);
+          const sizeUnit = (sizeMatch?.[2] || "B").toUpperCase();
+          const sizeMultiplier = ({B:1,KB:1024,MB:1048576,GB:1073741824,TB:1099511627776})[sizeUnit] || 1;
+          const parsedSize = Number.isFinite(directSize) && directSize > 0 ? Math.round(directSize) : (sizeMatch ? Math.round(Number(sizeMatch[1]) * sizeMultiplier) : null);
+          found.push({ url: normalized.url, type: normalized.type, label, file_name: safeFilename(filename),
+            mime_type: normalized.type === "torrent" || normalized.type === "magnet" ? "application/x-bittorrent" : "application/octet-stream",
+            size_bytes: Number.isFinite(parsedSize) && parsedSize > 0 ? Math.round(parsedSize) : null,
+            version: current.version, platform: current.platform, architecture: current.architecture,
+            sha256: /^[a-f0-9]{64}$/i.test(current.sha256) ? current.sha256.toLowerCase() : "",
+            package_name: current.package_name, authorized: true, source_slug: source.slug });
         }
         current = null;
       });
