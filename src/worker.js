@@ -71,22 +71,23 @@ function parseTags(value) {
 
 function inferGamePlatforms(item = {}, sourceSlug = "", catalogUrl = "") {
   const slug = cleanString(sourceSlug || item.source_slug, 50).toLowerCase();
-  const urls = [catalogUrl, item.catalog_url, item.source_url, item.url, item.download_url, item.file_url, item.apk_url,
+  const urls = [catalogUrl, item.catalog_url, item.source_url, item.url, item.download_url, item.file_url, item.apk_url, item.file_hints,
     ...(Array.isArray(item.downloads) ? item.downloads.flatMap(d => [d.url, d.file_url, d.file_name, d.filename, d.mime_type]) : []),
     item.file_name, item.filename, item.file_type, item.mime_type].filter(Boolean).map(String);
   const text = [
     ...(Array.isArray(item.platforms) ? item.platforms : []), item.platform, item.platform_name,
     item.target_platforms, item.system, item.category, ...(Array.isArray(item.tags) ? item.tags : []),
     item.description, item.title, item.package_name, item.android_package, item.manifest,
-    item.archive_contents, item.inner_files, item.file_list, ...urls
+    item.archive_contents, item.inner_files, item.file_list, item.file_hints, ...urls
   ].filter(Boolean).join(" ").toLowerCase();
-  const directAndroidFile = /\.(?:apk|xapk|apkm|apks)(?:$|[?#])/i.test(urls.join(" "));
+  const directAndroidFile = /\.(?:apk|xapk|apkm|apks|obb)(?:$|[?#\s])/i.test(urls.join(" "));
   const archiveHasAndroidPayload = /\.(?:zip|7z|rar)(?:$|[?#])/i.test(urls.join(" ")) &&
     /(?:\.apk(?:\b|$)|androidmanifest\.xml|lib\/(?:armeabi|arm64|x86)|\bobb\b|\bapks?\b)/i.test(text);
   const platforms = new Set();
   if (directAndroidFile || archiveHasAndroidPayload || slug === "vmos" ||
       (slug === "80joy" && /\/j2me\/?(?:\?|$)/i.test(urls.join(" "))) ||
-      (slug === "xkkgame" && /\/(?:category\/)?(?:mobile-games?|android-games?|mobile|android)(?:\/|\?|$)/i.test(urls.join(" ")))) platforms.add("mobile");
+      (slug === "xkkgame" && /\/(?:category\/)?(?:mobile-games?|android-games?|mobile|android)(?:\/|\?|$)/i.test(urls.join(" "))) ||
+      /application\/vnd\.android\.package-archive/i.test(text) || item.android_package) platforms.add("mobile");
   if (/android|安卓|ios|iphone|ipad|j2me|java\s*me|手机游戏|手游|移动端|mobile game|\bgoogle play\b|\bapk\b|\bxapk\b|\bapkm\b|\bapks\b/.test(text)) platforms.add("mobile");
   if (/windows|win32|win64|pc游戏|电脑游戏|steam deck|linux|macos/.test(text)) platforms.add("pc");
   if (/browser|web game|网页游戏|在线游戏|h5游戏/.test(text) || ["poki","crazygames","cartoongames","fruit-ninja-web","slither","slowroads","play-cs","douyin-mini","board-games"].includes(slug)) platforms.add("browser");
@@ -244,7 +245,7 @@ async function getGame(slug, env, ctx, request) {
   const [platformRows, sourceRows, downloadRows] = await Promise.all([
     env.DB.prepare("SELECT platform FROM game_platforms WHERE game_id=?").bind(row.id).all(),
     env.DB.prepare(`SELECT s.name, s.slug, s.kind, s.homepage, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1 ORDER BY s.name`).bind(row.id).all(),
-    env.DB.prepare(`SELECT d.id, d.file_name, d.mime_type, d.size_bytes, s.name AS source_name FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all()
+    env.DB.prepare(`SELECT d.id, d.file_name, d.mime_type, d.size_bytes, d.version, d.platform, d.architecture, d.sha256, d.package_name, s.name AS source_name FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all()
   ]);
   const platforms = (platformRows.results || []).map((entry) => entry.platform);
   if (platforms.includes("mobile")) row.game_type = "mobile";
@@ -986,8 +987,8 @@ async function importGames(env, items) {
     if (!game) continue;
     const platforms = inferGamePlatforms(item, item.source_slug, item.catalog_url || item.source_url);
     const rawTags = Array.isArray(item.tags) ? item.tags : parseTags(item.tags);
-    const fileText = [item.file_name,item.filename,item.file_type,item.mime_type,item.download_url,item.file_url,item.apk_url,...(Array.isArray(item.downloads)?item.downloads.flatMap(d=>[d.file_name,d.filename,d.mime_type,d.url,d.file_url]):[])].filter(Boolean).join(" ").toLowerCase();
-    const fileTokens = fileText.split(/\\s+/).map(value => value.split(/[?#]/)[0]);
+    const fileText = [item.file_name,item.filename,item.file_type,item.mime_type,item.download_url,item.file_url,item.apk_url,item.file_hints,...(Array.isArray(item.downloads)?item.downloads.flatMap(d=>[d.file_name,d.filename,d.mime_type,d.url,d.file_url]):[])].filter(Boolean).join(" ").toLowerCase();
+    const fileTokens = fileText.split(/\s+/).map(value => value.split(/[?#]/)[0]);
     const formatTags = ["apk","xapk","apkm","apks","obb","zip","7z","rar","iso"].filter(ext => fileTokens.some(value => value.endsWith("." + ext))).map(ext => ext.toUpperCase());
     const tags = parseTags(platforms.includes("mobile") ? [...rawTags, "手机游戏", "Android", ...formatTags] : [...rawTags, ...formatTags]);
     for (const platform of platforms) {
@@ -1030,10 +1031,12 @@ async function importGames(env, items) {
         gameSourceId = gs?.id;
       }
       if (!gameSourceId) { skippedDownloads++; continue; }
-      await env.DB.prepare(`INSERT INTO downloads(game_source_id,upstream_url,file_name,mime_type,size_bytes,is_authorized,status,updated_at)
-        VALUES (?,?,?,?,?,1,'active',CURRENT_TIMESTAMP)
-        ON CONFLICT(game_source_id,upstream_url) DO UPDATE SET file_name=excluded.file_name,mime_type=excluded.mime_type,size_bytes=excluded.size_bytes,is_authorized=1,status='active',updated_at=CURRENT_TIMESTAMP`)
-        .bind(gameSourceId, upstreamUrl.href, safeFilename(download.file_name || `${title}.zip`), cleanString(download.mime_type, 100) || "application/octet-stream", Number.isFinite(Number(download.size_bytes)) ? Number(download.size_bytes) : null).run();
+      const rawHash = cleanString(download.sha256, 64).replace(/^sha256[:\s]*/i, "").toLowerCase();
+      const sha256 = /^[a-f0-9]{64}$/.test(rawHash) ? rawHash : null;
+      await env.DB.prepare(`INSERT INTO downloads(game_source_id,upstream_url,file_name,mime_type,size_bytes,version,platform,architecture,sha256,package_name,is_authorized,status,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,1,'active',CURRENT_TIMESTAMP)
+        ON CONFLICT(game_source_id,upstream_url) DO UPDATE SET file_name=excluded.file_name,mime_type=excluded.mime_type,size_bytes=excluded.size_bytes,version=excluded.version,platform=excluded.platform,architecture=excluded.architecture,sha256=excluded.sha256,package_name=excluded.package_name,is_authorized=1,status='active',updated_at=CURRENT_TIMESTAMP`)
+        .bind(gameSourceId, upstreamUrl.href, safeFilename(download.file_name || `${title}.zip`), cleanString(download.mime_type, 100) || "application/octet-stream", Number.isFinite(Number(download.size_bytes)) ? Number(download.size_bytes) : null, cleanString(download.version, 64) || null, cleanString(download.platform, 32) || null, cleanString(download.architecture, 32) || null, sha256, cleanString(download.package_name, 160) || null).run();
     }
     imported++;
   }
@@ -1225,7 +1228,7 @@ async function ensureDatabaseSchema(request, env) {
   // exhausting D1 free-tier row-write quota even for ordinary searches.
   try {
     const migration = await env.DB.prepare("SELECT indexes_version FROM catalog_seed_state WHERE id=1").first();
-    if (migration?.indexes_version === "search-v2-instructions") return;
+    if (migration?.indexes_version === "resource-manifest-v2") return;
   } catch {
     // First-time or legacy database: continue through the one-time schema migration below.
   }
@@ -1274,11 +1277,23 @@ async function ensureDatabaseSchema(request, env) {
   await env.DB.prepare("INSERT OR IGNORE INTO catalog_seed_state(id) VALUES (1)").run();
 
   const state = await env.DB.prepare("SELECT indexes_version FROM catalog_seed_state WHERE id=1").first();
-  if (state?.indexes_version !== "search-v2-instructions") {
+  if (state?.indexes_version !== "resource-manifest-v1") {
     await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_games_status_updated_id ON games(status, updated_at DESC, id DESC)").run();
     try { await env.DB.prepare("ALTER TABLE games ADD COLUMN instructions TEXT NOT NULL DEFAULT ''").run(); }
     catch (error) { if (!/duplicate column name/i.test(String(error?.message || error))) throw error; }
-    await env.DB.prepare("UPDATE catalog_seed_state SET indexes_version='search-v2-instructions',updated_at=CURRENT_TIMESTAMP WHERE id=1").run();
+    for (const column of [
+      "version TEXT",
+      "platform TEXT",
+      "architecture TEXT",
+      "sha256 TEXT",
+      "package_name TEXT"
+    ]) {
+      try { await env.DB.prepare(`ALTER TABLE downloads ADD COLUMN ${column}`).run(); }
+      catch (error) {
+        if (!/duplicate column name/i.test(String(error?.message || error))) throw error;
+      }
+    }
+    await env.DB.prepare("UPDATE catalog_seed_state SET indexes_version='resource-manifest-v2',updated_at=CURRENT_TIMESTAMP WHERE id=1").run();
   }
 }
 
@@ -1346,6 +1361,11 @@ function parseJsonCatalog(body, source, base) {
   const downloadKeys=["download_url","downloadUrl","apk_url","apkUrl","file_url","fileUrl","download_link","downloadLink","download"];
   const fileNameKeys=["file_name","fileName","filename","file"];
   const mimeKeys=["mime_type","mimeType","content_type","contentType"];
+  const sizeKeys=["size_bytes","sizeBytes","file_size","fileSize","filesize","size"];
+  const versionKeys=["version","game_version","gameVersion","app_version","appVersion","release"];
+  const platformKeys=["platform","platform_name","target_platform","targetPlatform","system"];
+  const architectureKeys=["architecture","arch","cpu_arch","cpuArch","abi"];
+  const hashKeys=["sha256","sha_256","checksum_sha256","checksum","hash"];
   const packageKeys=["package_name","packageName","android_package","application_id","applicationId"];
   const archiveKeys=["archive_contents","archiveContents","inner_files","innerFiles","file_list","fileList","contents"];
   const get=(o,keys)=>{
@@ -1373,7 +1393,9 @@ function parseJsonCatalog(body, source, base) {
     const rawTagValues = [v.tags,v.genres,v.categories,v.keywords,v.genre,...embeddedTerms].flatMap((value) => Array.isArray(value) ? value : (value ? [value] : []));
     const itemTags = rawTagValues.map((value) => typeof value === "string" ? value : (value?.name || value?.label || value?.title || value?.description || "")).filter(Boolean);
     const itemCategory = get(v,["category_name","categoryName","category","genre_name","genreName"]) || embeddedTerms.find((term) => term?.taxonomy === "category")?.name || (Array.isArray(v.categories) ? (v.categories[0]?.name || "") : "");
-    if(title.length>=2&&raw){
+    const rawPath = String(raw || "").split(/[?#]/)[0];
+    const isDownloadAsset = /\.(?:apk|xapk|apkm|apks|obb|zip|7z|rar|iso|exe|msi|dmg|pkg)(?:$|\.)/i.test(rawPath);
+    if(title.length>=2&&raw&&!isDownloadAsset){
       const u=safeHttpsUrl(absoluteUrl(raw,base),true);
       if(u&&hostAllowed(u,hosts)&&u.pathname!=="/"&&!/^(首页|home|登录|注册|更多|搜索|分类|游戏大全|下载|播放|下一页|上一页)$/i.test(title)){
         const img=get(v,imageKeys) || embeddedImage;
@@ -1385,7 +1407,71 @@ function parseJsonCatalog(body, source, base) {
         const mimeType = get(v,mimeKeys);
         const packageName = get(v,packageKeys);
         const archiveContents = get(v,archiveKeys);
-        found.push({title,description:cleanString(description,4000),instructions:cleanString(instructions,2000),cover_url:img?absoluteUrl(img,base):null,category:cleanString(itemCategory,60)||(source.kind==="online"?"在线游戏":source.kind==="retro"?"怀旧游戏":source.kind==="mobile"?"手机游戏":"未分类"),game_type:source.kind==="mobile"?"mobile":(source.kind==="online"||source.kind==="retro"?source.kind:"pc"),source_slug:source.slug,source_url:u.href,download_url:downloadUrl,file_name:fileName,mime_type:mimeType,package_name:packageName,archive_contents:archiveContents,tags:parseTags(itemTags)});
+        const version = get(v,versionKeys);
+        const assetPlatform = get(v,platformKeys);
+        const architecture = get(v,architectureKeys);
+        const hashValue = get(v,hashKeys).replace(/^sha256[:\s]*/i, "").trim();
+        const sha256 = /^[a-f0-9]{64}$/i.test(hashValue) ? hashValue.toLowerCase() : "";
+        const downloadHosts = parseJsonArray(source.download_hosts_json);
+        const downloadEntries = [
+          ...(Array.isArray(v.downloads) ? v.downloads : (v.downloads ? [v.downloads] : [])),
+          ...(Array.isArray(v.files) ? v.files : (v.files ? [v.files] : [])),
+          ...(Array.isArray(v.assets) ? v.assets : (v.assets ? [v.assets] : [])),
+          ...(Array.isArray(v.attachments) ? v.attachments : (v.attachments ? [v.attachments] : [])),
+          ...(Array.isArray(v.download_urls) ? v.download_urls : []),
+          ...(Array.isArray(v.downloadUrls) ? v.downloadUrls : []),
+          ...(Array.isArray(v.download_links) ? v.download_links : []),
+          ...(Array.isArray(v.downloadLinks) ? v.downloadLinks : []),
+          ...(Array.isArray(v.apk_urls) ? v.apk_urls : []),
+          ...(Array.isArray(v.apkUrls) ? v.apkUrls : []),
+          ...(Array.isArray(v.mirrors) ? v.mirrors : []),
+          v.download, v.download_url, v.downloadUrl, v.apk_url, v.apkUrl, v.file_url, v.fileUrl
+        ].filter(Boolean);
+        const sizeBytes = (raw) => {
+          if (raw === null || raw === undefined || raw === "") return null;
+          const direct = Number(raw);
+          if (Number.isFinite(direct) && direct > 0) return Math.round(direct);
+          const match = String(raw).replace(/,/g, "").match(/([0-9]+(?:\.[0-9]+)?)\s*(bytes?|B|KB|MB|GB|TB)?/i);
+          if (!match) return null;
+          const unit = (match[2] || "B").toLowerCase();
+          const multiplier = ({b:1,byte:1,bytes:1,kb:1024,mb:1048576,gb:1073741824,tb:1099511627776})[unit] || 1;
+          return Math.round(Number(match[1]) * multiplier);
+        };
+        const fileHints = downloadEntries.map((entry) => {
+          if (typeof entry === "string") return entry;
+          return [get(entry, ["url","download_url","downloadUrl","file_url","fileUrl","apk_url","apkUrl","href","link"]), get(entry, fileNameKeys), get(entry, mimeKeys)].filter(Boolean).join(" ");
+        }).filter(Boolean).join(" ");
+        const downloads = [];
+        for (const entry of downloadEntries.slice(0, 12)) {
+          const rawUrl = typeof entry === "string" ? entry : get(entry, ["url","download_url","downloadUrl","file_url","fileUrl","apk_url","apkUrl","href","link"]);
+          if (!rawUrl) continue;
+          const fileUrl = safeHttpsUrl(absoluteUrl(rawUrl, base));
+          if (!fileUrl || !source.download_links_authorized || !hostAllowed(fileUrl, downloadHosts)) continue;
+          let inferredName = fileUrl.pathname.split("/").filter(Boolean).pop() || (title + ".zip");
+          try { inferredName = decodeURIComponent(inferredName); } catch {}
+          const entryName = (typeof entry === "object" ? get(entry, fileNameKeys) : "") || fileName;
+          const entryMime = (typeof entry === "object" ? get(entry, mimeKeys) : "") || mimeType;
+          const entrySize = typeof entry === "object" ? sizeBytes(get(entry, sizeKeys)) : null;
+          const entryVersion = typeof entry === "object" ? get(entry, versionKeys) : "";
+          const entryPlatform = typeof entry === "object" ? get(entry, platformKeys) : "";
+          const entryArchitecture = typeof entry === "object" ? get(entry, architectureKeys) : "";
+          const entryHash = typeof entry === "object" ? get(entry, hashKeys).replace(/^sha256[:\s]*/i, "").trim() : "";
+          const entryPackageName = typeof entry === "object" ? get(entry, packageKeys) : "";
+          downloads.push({
+            source_slug: source.slug,
+            url: fileUrl.href,
+            file_name: safeFilename(entryName || inferredName),
+            mime_type: cleanString(entryMime || mimeType, 100) || "application/octet-stream",
+            size_bytes: entrySize || sizeBytes(get(v, sizeKeys)),
+            version: cleanString(entryVersion || version, 64),
+            platform: cleanString(entryPlatform || assetPlatform, 32),
+            architecture: cleanString(entryArchitecture || architecture, 32),
+            sha256: /^[a-f0-9]{64}$/i.test(entryHash) ? entryHash.toLowerCase() : sha256,
+            package_name: cleanString(entryPackageName || packageName, 160),
+            authorized: true
+          });
+        }
+        found.push({title,description:cleanString(description,4000),instructions:cleanString(instructions,2000),cover_url:img?absoluteUrl(img,base):null,category:cleanString(itemCategory,60)||(source.kind==="online"?"在线游戏":source.kind==="retro"?"怀旧游戏":source.kind==="mobile"?"手机游戏":"未分类"),game_type:source.kind==="mobile"?"mobile":(source.kind==="online"||source.kind==="retro"?source.kind:"pc"),source_slug:source.slug,source_url:u.href,download_url:downloadUrl,file_name:fileName,mime_type:mimeType,size_bytes:sizeBytes(get(v,sizeKeys)),version,platform:assetPlatform,architecture,sha256,package_name:packageName,archive_contents:archiveContents,file_hints:fileHints,downloads,tags:parseTags(itemTags)});
       }
     }
     for(const x of Object.values(v))if(x&&typeof x==="object")walk(x,d+1);
@@ -1656,7 +1742,7 @@ async function parseHtmlCatalog(response, source, baseOverride) {
 }
 
 async function parseHtmlMetadata(response, base) {
-  const meta = { title: "", description: "", cover_url: "", tags: [] };
+  const meta = { title: "", description: "", cover_url: "", instructions: "", tags: [] };
   const cleanMeta = (value) => cleanString(value, 4000);
   const rewriter = new HTMLRewriter()
     .on("title", { text(chunk) { if (!meta.title) meta.title = cleanString(chunk.text, 200); } })
@@ -1676,7 +1762,16 @@ async function parseHtmlMetadata(response, base) {
     .on('meta[name="keywords"]', { element(element) {
       const value = cleanString(element.getAttribute("content") || "", 1000);
       if (value) meta.tags = parseTags(value);
-    } });
+    } })
+    .on('meta[name="instructions"],meta[name="controls"],meta[property="game:instructions"],meta[property="game:controls"]', {
+      element(element) {
+        const value = cleanString(element.getAttribute("content") || "", 2000);
+        if (value && !meta.instructions) meta.instructions = value;
+      }
+    })
+    .on('[itemprop="gameplay"]', {
+      text(chunk) { if (!meta.instructions) meta.instructions = cleanString(chunk.text, 2000); }
+    });
   await rewriter.transform(response).text();
   return meta;
 }
@@ -1688,18 +1783,48 @@ async function parseHtmlDownloads(response, base, source) {
   let current = null;
   const rewriter = new HTMLRewriter().on("a[href]", {
     element(element) {
-      current = { href: absoluteUrl(element.getAttribute("href") || "", base), label: "" };
+      current = {
+        href: absoluteUrl(element.getAttribute("href") || "", base),
+        label: "",
+        file_name: cleanString(element.getAttribute("download") || element.getAttribute("data-filename") || element.getAttribute("title") || "", 180),
+        size_bytes: element.getAttribute("data-size") || element.getAttribute("data-filesize") || "",
+        version: cleanString(element.getAttribute("data-version") || "", 64),
+        platform: cleanString(element.getAttribute("data-platform") || "", 32),
+        architecture: cleanString(element.getAttribute("data-architecture") || element.getAttribute("data-arch") || "", 32),
+        sha256: cleanString(element.getAttribute("data-sha256") || "", 64),
+        package_name: cleanString(element.getAttribute("data-package-name") || element.getAttribute("data-package") || "", 160)
+      };
       element.onEndTag(() => {
         if (!current) return;
         const url = safeHttpsUrl(current.href);
         if (url && hostAllowed(url, hosts)) {
           const path = url.pathname.toLowerCase();
-          const isFile = /\.(zip|7z|rar|001|exe|msi|iso|apk|dmg|pkg|torrent|tar|gz|bz2|xz|pdf)(?:$|\.)/i.test(path);
+          const isFile = /\.(zip|7z|rar|001|exe|msi|iso|apk|xapk|apkm|apks|obb|dmg|pkg|torrent|tar|gz|bz2|xz|pdf)(?:$|\.)/i.test(path);
           const isDownloadRoute = /download|attachment|\bfile\b/i.test(path) && /下载|download|网盘|安装包|文件/i.test(current.label);
           if (isFile || isDownloadRoute) {
-            let filename = path.split("/").filter(Boolean).pop() || "download.bin";
+            let filename = current.file_name || path.split("/").filter(Boolean).pop() || "download.bin";
             try { filename = decodeURIComponent(filename); } catch {}
-            found.push({ url: url.href, file_name: safeFilename(filename), authorized: true, source_slug: source.slug });
+            const rawSize = String(current.size_bytes || "").replace(/,/g, "").trim();
+            const directSize = Number(rawSize);
+            const sizeMatch = rawSize.match(/^([0-9]+(?:\.[0-9]+)?)\s*(B|KB|MB|GB|TB)?$/i);
+            const sizeUnit = (sizeMatch?.[2] || "B").toUpperCase();
+            const sizeMultiplier = ({B:1,KB:1024,MB:1048576,GB:1073741824,TB:1099511627776})[sizeUnit] || 1;
+            const parsedSize = Number.isFinite(directSize) && directSize > 0
+              ? Math.round(directSize)
+              : (sizeMatch ? Math.round(Number(sizeMatch[1]) * sizeMultiplier) : null);
+            found.push({
+              url: url.href,
+              file_name: safeFilename(filename),
+              mime_type: "application/octet-stream",
+              size_bytes: Number.isFinite(parsedSize) && parsedSize > 0 ? Math.round(parsedSize) : null,
+              version: current.version,
+              platform: current.platform,
+              architecture: current.architecture,
+              sha256: /^[a-f0-9]{64}$/i.test(current.sha256) ? current.sha256.toLowerCase() : "",
+              package_name: current.package_name,
+              authorized: true,
+              source_slug: source.slug
+            });
           }
         }
         current = null;
@@ -1870,7 +1995,7 @@ async function collectSitemapBatch(env, source) {
         title, description: cleanString(metadata.description, 4000), cover_url: metadata.cover_url || null,
         category: source.kind || "未分类",
         game_type: source.kind === "mobile" ? "mobile" : (source.kind === "online" || source.kind === "retro" ? source.kind : "pc"),
-        source_slug: source.slug, source_url: pageUrl, tags: metadata.tags || [], downloads,
+        instructions: metadata.instructions || "", source_slug: source.slug, source_url: pageUrl, tags: metadata.tags || [], downloads,
         play_url: (source.kind === "online" || source.kind === "retro") ? pageUrl : null, embed_allowed: (source.kind === "online" || source.kind === "retro") && canInlineFrameSource(source.slug)
       });
     } catch (error) { console.warn("Sitemap detail failed:", source.slug, error.message); }
@@ -2168,7 +2293,7 @@ async function collectFeeds(env, onlySourceSlug = null) {
                 ? (normalizePlayUrl(item.play_url || item.game_url || item.embed_url || null))
                 : null,
               embed_allowed: Boolean(item.play_url || item.game_url || item.embed_url) &&
-                (source.kind === "online" || source.kind === "retro") && canInlineFrameSource(source.slug), downloads: [] })));
+                (source.kind === "online" || source.kind === "retro") && canInlineFrameSource(source.slug), downloads: (Array.isArray(item.downloads) ? item.downloads : []) })));
             const nextPage = await findNextCatalogPage(body, source, pageUrl);
             pageUrl = nextPage || catalogUrl;
             if (items.length >= catalogBatchLimit) break;

@@ -14,6 +14,8 @@
 - 来源直达：首页展示全部已配置资源站；无本地收录结果时提供按关键词限定站点的外部搜索入口。
 - 已授权文件：只有 `downloads` 记录通过授权校验后，才使用本站 `/api/download/:id` 流式下载。
 - 在线游戏：详情页和首页卡片会尝试把真实游戏入口加载到本站 iframe 中；第三方站点若通过 `X-Frame-Options` / CSP 禁止嵌入，浏览器会拒绝显示，页面提供原站备用入口，不会绕过源站限制。
+- 资源清单：借鉴 AliceHub 自建软件源的结构化索引思路，为授权文件保存文件名、MIME、文件大小、版本、目标平台、CPU 架构和 SHA-256；详情页展示这些信息，支持同一游戏挂载多个文件与多个资源站路线。支持识别 APK、XAPK、APKM、APKS、OBB、ZIP、7Z、RAR、ISO 等格式。
+- 安全边界：只有来源明确开启 `download_links_authorized`，且文件地址域名命中 `download_hosts` 白名单的文件，才会进入本站授权下载清单；未授权地址只用于分类识别，不会保存为本站下载入口。
 - 操作说明：游戏记录可提供独立的 `instructions` 文本字段；JSON 目录采集会尝试读取 `instructions`、`controls`、`how_to_play` 等字段。缺少来源数据时，页面会明确显示“暂未采集”，不编造按键。
 - 下载安全：未核实授权的来源不开放下载按钮；只有显式授权且域名白名单匹配的真实文件才会显示下载。
 - 本站广告过滤：默认开启，过滤本站页面中常见广告槽、广告/追踪域名请求和广告弹窗。不会修改第三方在线游戏 iframe 的内部内容，也不承诺移除游戏运营方页面内的广告。
@@ -320,3 +322,17 @@ This repository can be deployed to EdgeOne Pages as a mainland-facing entry whil
 After deployment, verify `/api/health`, `/api/sources/status`, `/api/proxy/check?source=steam`, Steam search, the Steam installer download, and a real WebSocket-based online game. A successful build alone does not prove mainland connectivity or successful upstream reachability.
 
 Important: the EdgeOne entry improves the client-to-site route only when the project is deployed in an eligible mainland acceleration zone and the domain requirements are met. The API still calls the Cloudflare Worker as its backend; test EdgeOne-to-Cloudflare reachability after deployment. If that upstream route is unreliable, the next stage is moving the API runtime and D1-equivalent database to a China-region backend rather than adding more browser-side proxying.
+
+
+## 资源清单字段
+
+授权下载记录可选提供以下字段：
+
+- `version`：资源版本号，例如 `1.2.0`
+- `platform`：目标平台，例如 `android`、`windows`、`linux`
+- `architecture`：CPU 架构，例如 `arm64-v8a`、`x86_64`
+- `sha256`：文件的 64 位 SHA-256 十六进制校验值
+- `package_name`：Android 应用包名，例如 `com.example.game`
+- `size_bytes`：文件大小（字节）
+
+旧版 D1 数据库会在升级后通过一次性增量迁移增加上述元数据列；不会重建现有游戏数据。普通搜索和详情读取不会重复执行迁移写入。
