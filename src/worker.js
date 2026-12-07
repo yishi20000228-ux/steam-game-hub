@@ -1,4 +1,4 @@
-import { buildSourceCatalogUrls, buildSourceSitemapUrls, getSourceAdapterSelectors, isCatalogListingUrl, isLikelyDetailUrl, sourceAllowsDownloadLinks, getSourceDownloadHosts, isKnownCloudShareUrl } from "./source-adapters.js";
+import { buildSourceCatalogUrls, buildSourceSitemapUrls, getSourceAdapterSelectors, isCatalogListingUrl, isLikelyDetailUrl, sourceAllowsDownloadLinks, getSourceDownloadHosts, isKnownCloudShareUrl, normalizeDownloadTarget } from "./source-adapters.js";
 import { containsCyrillic, needsSimplifiedChinese, parseGameTranslations, localizeGameRow } from "./localization.js";
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
@@ -229,6 +229,19 @@ async function getGame(slug, env, ctx, request) {
   const rawTags = row.tags ? row.tags.split("|").filter(Boolean) : [];
   const localized = localizeGameRow(row, rawTags);
   const { localized_json, ...publicGame } = localized;
+  const downloadSource = await env.DB.prepare("SELECT feed_hosts_json,download_hosts_json FROM sources WHERE slug='byrut' AND enabled=1").first();
+  const downloadHosts = getSourceDownloadHosts("byrut", parseJsonArray(downloadSource?.feed_hosts_json), parseJsonArray(downloadSource?.download_hosts_json));
+  const downloadRows = await env.DB.prepare(`
+    SELECT d.upstream_url,d.file_name,d.mime_type,d.size_bytes,d.version,d.platform,d.architecture
+    FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug
+    WHERE gs.game_id=? AND gs.source_slug='byrut' AND s.enabled=1 AND d.is_authorized=1 AND d.status='active'
+    ORDER BY CASE WHEN lower(d.upstream_url) LIKE 'magnet:%' THEN 0 WHEN lower(d.upstream_url) LIKE '%.torrent%' THEN 1 ELSE 2 END, d.updated_at DESC LIMIT 10
+  `).bind(row.id).all();
+  const downloads = (downloadRows.results || []).flatMap((item) => {
+    const normalized = normalizeDownloadTarget("byrut", item.upstream_url, "https://byrutgame.org/", downloadHosts, item.file_name);
+    if (!normalized) return [];
+    return [{ url: normalized.url, type: normalized.type, file_name: cleanString(item.file_name, 180) || (normalized.type === "torrent" || normalized.type === "magnet" ? "游戏种子" : "游戏文件"), size_bytes: Number.isFinite(Number(item.size_bytes)) && Number(item.size_bytes) > 0 ? Number(item.size_bytes) : null, version: cleanString(item.version, 64), platform: cleanString(item.platform, 32), architecture: cleanString(item.architecture, 32) }];
+  });
   const response = json({
     ...publicGame,
     description: localized.description || "",
@@ -236,8 +249,8 @@ async function getGame(slug, env, ctx, request) {
     description_original: localized.description_original || "",
     instructions_original: localized.instructions_original || "",
     translation_status: localized.translation_status,
-    download_status: "not_verified",
-    downloads: [],
+    download_status: downloads.length ? "available_unscanned" : "not_found",
+    downloads,
     cover: row.cover_url ? `/api/image/${row.id}` : null,
     tags: localized.tags || []
   }, 200, { "cache-control": "public, max-age=120, stale-while-revalidate=300" });
@@ -966,9 +979,9 @@ async function importGames(env, items) {
       if (download.authorized !== true) { skippedDownloads++; continue; }
       const sourceSlug = cleanString(download.source_slug || item.source_slug, 50).toLowerCase();
       const source = await getSource(env, sourceSlug);
-      const upstreamUrl = safeHttpsUrl(download.url);
       const allowedHosts = source ? getSourceDownloadHosts(sourceSlug, parseJsonArray(source.feed_hosts_json), parseJsonArray(source.download_hosts_json)) : [];
-      if (!source || !sourceAllowsDownloadLinks(sourceSlug, source.download_links_authorized) || !upstreamUrl || !hostAllowed(upstreamUrl, allowedHosts)) { skippedDownloads++; continue; }
+      const normalizedDownload = source ? normalizeDownloadTarget(sourceSlug, download.url, source.homepage, allowedHosts, download.label || download.file_name) : null;
+      if (!source || !sourceAllowsDownloadLinks(sourceSlug, source.download_links_authorized) || !normalizedDownload) { skippedDownloads++; continue; }
       let gameSourceId = gameSourceIds.get(sourceSlug);
       if (!gameSourceId) {
         await env.DB.prepare(`INSERT INTO game_sources(game_id,source_slug,source_url) VALUES (?,?,?) ON CONFLICT(source_slug,source_url) DO UPDATE SET game_id=excluded.game_id`)
@@ -982,7 +995,7 @@ async function importGames(env, items) {
       await env.DB.prepare(`INSERT INTO downloads(game_source_id,upstream_url,file_name,mime_type,size_bytes,version,platform,architecture,sha256,package_name,is_authorized,status,updated_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,1,'active',CURRENT_TIMESTAMP)
         ON CONFLICT(game_source_id,upstream_url) DO UPDATE SET file_name=excluded.file_name,mime_type=excluded.mime_type,size_bytes=excluded.size_bytes,version=excluded.version,platform=excluded.platform,architecture=excluded.architecture,sha256=excluded.sha256,package_name=excluded.package_name,is_authorized=1,status='active',updated_at=CURRENT_TIMESTAMP`)
-        .bind(gameSourceId, upstreamUrl.href, safeFilename(download.file_name || `${title}.zip`), cleanString(download.mime_type, 100) || "application/octet-stream", Number.isFinite(Number(download.size_bytes)) ? Number(download.size_bytes) : null, cleanString(download.version, 64) || null, cleanString(download.platform, 32) || null, cleanString(download.architecture, 32) || null, sha256, cleanString(download.package_name, 160) || null).run();
+        .bind(gameSourceId, normalizedDownload.url, safeFilename(download.file_name || `${title}.${normalizedDownload.type === "torrent" || normalizedDownload.type === "magnet" ? "torrent" : "zip"}`), cleanString(download.mime_type, 100) || (normalizedDownload.type === "torrent" || normalizedDownload.type === "magnet" ? "application/x-bittorrent" : "application/octet-stream"), Number.isFinite(Number(download.size_bytes)) ? Number(download.size_bytes) : null, cleanString(download.version, 64) || null, cleanString(download.platform, 32) || null, cleanString(download.architecture, 32) || null, sha256, cleanString(download.package_name, 160) || null).run();
     }
     imported++;
   }
