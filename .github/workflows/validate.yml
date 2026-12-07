@@ -19,7 +19,9 @@ jobs:
       - name: Test source-specific adapters
         run: node --test tests/source-adapters.test.js
       - name: Test game search SQL construction
-        run: node --test tests/search-query.test.js
+        run: |
+          node --test tests/search-query.test.js
+          node --test tests/localization.test.js
       - name: Check Worker syntax
         run: node --check src/worker.js
       - name: Check frontend scripts
