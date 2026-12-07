@@ -57,7 +57,8 @@
       formatBytes(download.size_bytes),
       download.version ? `版本 ${download.version}` : "",
       download.platform || "",
-      download.architecture || ""
+      download.architecture || "",
+      download.package_name ? `包名 ${download.package_name}` : ""
     ].filter(Boolean).join(" · ");
     const checksum = /^[a-f0-9]{64}$/i.test(String(download.sha256 || ""))
       ? `<small class="resource-checksum">SHA-256：${esc(download.sha256)}</small>`
