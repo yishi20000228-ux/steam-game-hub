@@ -229,15 +229,6 @@ async function getGame(slug, env, ctx, request) {
   const rawTags = row.tags ? row.tags.split("|").filter(Boolean) : [];
   const localized = localizeGameRow(row, rawTags);
   const { localized_json, ...publicGame } = localized;
-  const sourceRow = await env.DB.prepare(`
-    SELECT gs.source_url, s.name, s.feed_hosts_json
-    FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug
-    WHERE gs.game_id=? AND gs.source_slug='byrut' AND s.enabled=1
-    ORDER BY gs.updated_at DESC LIMIT 1
-  `).bind(row.id).first();
-  const sourceUrl = sourceRow ? safeHttpsUrl(sourceRow.source_url) : null;
-  const sourcePageUrl = sourceUrl && hostAllowed(sourceUrl, parseJsonArray(sourceRow.feed_hosts_json)) &&
-    isLikelyDetailUrl("byrut", sourceUrl.href) ? sourceUrl.href : null;
   const response = json({
     ...publicGame,
     description: localized.description || "",
@@ -245,8 +236,6 @@ async function getGame(slug, env, ctx, request) {
     description_original: localized.description_original || "",
     instructions_original: localized.instructions_original || "",
     translation_status: localized.translation_status,
-    source_page_url: sourcePageUrl,
-    source_page_name: sourcePageUrl ? "BYRUTOR" : "",
     download_status: "not_verified",
     downloads: [],
     cover: row.cover_url ? `/api/image/${row.id}` : null,
