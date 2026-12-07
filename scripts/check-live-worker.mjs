@@ -40,6 +40,7 @@ for (let attempt = 1; attempt <= attempts; attempt++) {
     catch { throw new Error("Health endpoint returned non-JSON HTTP " + response.status + ": " + body.slice(0, 300)); }
 
     lastHealth = { status: response.status, ...health };
+    deferIfD1Quota(health, health.version || expectedVersion);
     if (response.ok && health.ok === true && health.database === "configured" &&
         health.version === expectedVersion) {
       const sourcesResponse = await fetch(new URL("/api/sources", origin), { headers: { Accept: "application/json", "Cache-Control": "no-cache" }, signal: AbortSignal.timeout(10000) });
