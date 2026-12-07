@@ -2,6 +2,12 @@ export function containsCyrillic(value) {
   return /[\u0400-\u04FF]/u.test(String(value ?? ""));
 }
 
+export function needsSimplifiedChinese(value) {
+  const text = String(value ?? "").trim();
+  if (!text || /[\u3400-\u9FFF]/u.test(text)) return false;
+  return /[A-Za-z\u0400-\u04FF]/u.test(text);
+}
+
 export function parseGameTranslations(raw) {
   if (raw && typeof raw === "object" && !Array.isArray(raw)) return { ...raw };
   try {
