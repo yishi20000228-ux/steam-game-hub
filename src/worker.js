@@ -173,9 +173,6 @@ async function searchGames(request, env, ctx) {
   const count = await env.DB.prepare(`SELECT COUNT(*) AS total FROM games g WHERE ${whereSql}`).bind(...binds).first();
   const stmt = env.DB.prepare(`
     SELECT g.id, g.slug, g.title, g.title_en, substr(g.description, 1, 240) AS description, g.localized_json, g.cover_url, g.category,
-      CASE WHEN EXISTS (SELECT 1 FROM game_platforms pm WHERE pm.game_id=g.id AND pm.platform='mobile')
-      AND NOT EXISTS (SELECT 1 FROM game_sources mgs JOIN sources ms ON ms.slug=mgs.source_slug WHERE mgs.game_id=g.id AND ms.kind='pc')
-      THEN 'mobile' ELSE g.game_type END AS game_type,
       g.play_url, g.embed_allowed, g.updated_at,
       (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags,
       (SELECT COUNT(*) FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources ds ON ds.slug=gs.source_slug WHERE gs.game_id=g.id AND ds.enabled=1 AND d.status='active' AND d.is_authorized=1) AS download_count,
@@ -209,7 +206,7 @@ async function searchGames(request, env, ctx) {
           id: `steam-${game.id}`, slug: `steam-${game.id}`, title: game.name, title_en: "",
           description: "来自 Steam 商店的实时搜索结果。点击来源查看游戏详情。",
           cover: game.tiny_image || null, category: "Steam 商店", game_type: "pc",
-          play_url: null, embed_allowed: 0, tags: [], sources: ["Steam 商店"],
+          play_url: null, embed_allowed: 0, tags: [],
           first_download_id: null, download_count: 0, external: true
         }));
         finalTotal = finalItems.length;
@@ -1237,7 +1234,10 @@ async function ensureDatabaseSchema(request, env) {
   // exhausting D1 free-tier row-write quota even for ordinary searches.
   try {
     const migration = await env.DB.prepare("SELECT indexes_version FROM catalog_seed_state WHERE id=1").first();
-    if (migration?.indexes_version === "resource-manifest-v2") {\n      await ensureLocalizedJsonColumn(env);\n      return;\n    }
+    if (migration?.indexes_version === "resource-manifest-v2") {
+      await ensureLocalizedJsonColumn(env);
+      return;
+    }
   } catch {
     // First-time or legacy database: continue through the one-time schema migration below.
   }
@@ -1285,7 +1285,9 @@ async function ensureDatabaseSchema(request, env) {
   )`).run();
   await env.DB.prepare("INSERT OR IGNORE INTO catalog_seed_state(id) VALUES (1)").run();
 
-  await ensureLocalizedJsonColumn(env);\n\n  const state = await env.DB.prepare("SELECT indexes_version FROM catalog_seed_state WHERE id=1").first();
+  await ensureLocalizedJsonColumn(env);
+
+  const state = await env.DB.prepare("SELECT indexes_version FROM catalog_seed_state WHERE id=1").first();
   if (state?.indexes_version !== "resource-manifest-v1") {
     await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_games_status_updated_id ON games(status, updated_at DESC, id DESC)").run();
     try { await env.DB.prepare("ALTER TABLE games ADD COLUMN instructions TEXT NOT NULL DEFAULT ''").run(); }
