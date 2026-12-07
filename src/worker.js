@@ -1806,7 +1806,7 @@ async function parseHtmlDownloads(response, base, source) {
             try { filename = decodeURIComponent(filename); } catch {}
             const rawSize = String(current.size_bytes || "").replace(/,/g, "").trim();
             const directSize = Number(rawSize);
-            const sizeMatch = rawSize.match(/^([0-9]+(?:\\.[0-9]+)?)\\s*(B|KB|MB|GB|TB)?$/i);
+            const sizeMatch = rawSize.match(/^([0-9]+(?:\.[0-9]+)?)\s*(B|KB|MB|GB|TB)?$/i);
             const sizeUnit = (sizeMatch?.[2] || "B").toUpperCase();
             const sizeMultiplier = ({B:1,KB:1024,MB:1048576,GB:1073741824,TB:1099511627776})[sizeUnit] || 1;
             const parsedSize = Number.isFinite(directSize) && directSize > 0
