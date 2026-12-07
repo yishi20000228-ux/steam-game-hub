@@ -1,3 +1,5 @@
+import { buildSourceCatalogUrls, buildSourceSitemapUrls, getSourceAdapterSelectors, isCatalogListingUrl, isLikelyDetailUrl } from "./source-adapters.js";
+
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const MAX_IMPORT_BYTES = 1_000_000;
 const MAX_IMPORT_GAMES = 500;
@@ -1404,7 +1406,7 @@ function parseJsonCatalog(body, source, base) {
     const isDownloadAsset = /\.(?:apk|xapk|apkm|apks|obb|zip|7z|rar|iso|exe|msi|dmg|pkg)(?:$|\.)/i.test(rawPath);
     if(title.length>=2&&raw&&!isDownloadAsset){
       const u=safeHttpsUrl(absoluteUrl(raw,base),true);
-      if(u&&hostAllowed(u,hosts)&&u.pathname!=="/"&&!/^(首页|home|登录|注册|更多|搜索|分类|游戏大全|下载|播放|下一页|上一页)$/i.test(title)){
+      if(u&&hostAllowed(u,hosts)&&u.pathname!=="/"&&!isCatalogListingUrl(source.slug,u.href)&&!/(首页|home|登录|注册|更多|搜索|分类|游戏大全|下载|播放|下一页|上一页)/i.test(title)){
         const img=get(v,imageKeys) || embeddedImage;
         const description = get(v,descKeys) || String(renderedExcerpt).replace(/<[^>]*>/g," ");
         const instructions = get(v,instructionKeys).replace(/<[^>]*>/g, " ").trim();
@@ -1546,6 +1548,130 @@ async function discoverWordPressApiUrls(source, base, hosts) {
   }
 }
 
+async function parseAdapterCardCatalog(response, source, base) {
+  const selectors = getSourceAdapterSelectors(source.slug);
+  if (!selectors?.card) return [];
+  const hosts = parseJsonArray(source.feed_hosts_json);
+  const imageHosts = parseJsonArray(source.image_hosts_json);
+  const records = [];
+  const cardStack = [];
+  const headingStack = [];
+  const descriptionStack = [];
+  let activeAnchor = null;
+  const currentCard = () => cardStack[cardStack.length - 1] || null;
+  const ignoredTitle = /^(首页|home|登录|注册|搜索|更多|下一页|上一页|下载|播放|分类|游戏大全|最新|热门|全部)$/i;
+  const readImage = (element) => element.getAttribute("data-src") ||
+    element.getAttribute("data-original") || element.getAttribute("data-lazy-src") ||
+    element.getAttribute("data-echo") || element.getAttribute("src") || "";
+  const rewriter = new HTMLRewriter()
+    .on(selectors.card, {
+      element(element) {
+        const record = { title: "", description: "", cover_url: "", source_url: "", tags: [] };
+        cardStack.push(record);
+        element.onEndTag(() => {
+          const index = cardStack.lastIndexOf(record);
+          if (index >= 0) cardStack.splice(index, 1);
+          const title = cleanString(record.title, 200);
+          const url = safeHttpsUrl(record.source_url, true);
+          if (title.length < 2 || ignoredTitle.test(title) || !url ||
+              !hostAllowed(url, hosts) ||
+              !isLikelyDetailUrl(source.slug, url.href, { fromCard: true })) return;
+          records.push({
+            title,
+            description: cleanString(record.description, 1200),
+            cover_url: record.cover_url || null,
+            category: source.kind === "mobile" ? "手机游戏" : "未分类",
+            game_type: source.kind === "mobile" ? "mobile" : "pc",
+            source_slug: source.slug,
+            source_url: url.href,
+            tags: [],
+            downloads: []
+          });
+        });
+      }
+    })
+    .on("a[href],a[data-href]", {
+      element(element) {
+        const card = currentCard();
+        if (!card) return;
+        const rawHref = element.getAttribute("href") || element.getAttribute("data-href") ||
+          element.getAttribute("data-url") || "";
+        const anchor = {
+          card,
+          href: absoluteUrl(rawHref, base),
+          title: cleanString(element.getAttribute("title") || element.getAttribute("aria-label") ||
+            element.getAttribute("data-title") || "", 200),
+          text: ""
+        };
+        activeAnchor = anchor;
+        element.onEndTag(() => {
+          if (activeAnchor === anchor) activeAnchor = null;
+          const url = safeHttpsUrl(anchor.href, true);
+          if (!url || !hostAllowed(url, hosts) ||
+              !isLikelyDetailUrl(source.slug, url.href, { fromCard: true })) return;
+          if (!anchor.card.source_url) anchor.card.source_url = url.href;
+          if (!anchor.card.title) anchor.card.title = cleanString(anchor.title || anchor.text, 200);
+        });
+      },
+      text(chunk) { if (activeAnchor) activeAnchor.text += chunk.text; }
+    })
+    .on("img", {
+      element(element) {
+        const card = currentCard();
+        if (!card) return;
+        const raw = readImage(element);
+        const image = raw ? safeHttpsUrl(absoluteUrl(raw, base), true) : null;
+        if (image && hostAllowed(image, imageHosts) && !card.cover_url) card.cover_url = image.href;
+        if (!card.title && element.getAttribute("alt")) {
+          card.title = cleanString(element.getAttribute("alt"), 200);
+        }
+      }
+    })
+    .on("h1,h2,h3,h4", {
+      element(element) {
+        const card = currentCard();
+        if (!card) return;
+        const state = { card, text: "" };
+        headingStack.push(state);
+        element.onEndTag(() => {
+          const index = headingStack.lastIndexOf(state);
+          if (index >= 0) headingStack.splice(index, 1);
+          if (!state.card.title && state.text) state.card.title = cleanString(state.text, 200);
+        });
+      },
+      text(chunk) {
+        const state = headingStack[headingStack.length - 1];
+        if (state) state.text += chunk.text;
+      }
+    });
+  if (selectors.description) {
+    rewriter.on(selectors.description, {
+      element(element) {
+        const card = currentCard();
+        if (!card) return;
+        const state = { card, text: "" };
+        descriptionStack.push(state);
+        element.onEndTag(() => {
+          const index = descriptionStack.lastIndexOf(state);
+          if (index >= 0) descriptionStack.splice(index, 1);
+          if (!state.card.description && state.text) state.card.description = cleanString(state.text, 1200);
+        });
+      },
+      text(chunk) {
+        const state = descriptionStack[descriptionStack.length - 1];
+        if (state) state.text += chunk.text;
+      }
+    });
+  }
+  await rewriter.transform(response).text();
+  const seen = new Set();
+  return records.filter((record) => {
+    if (seen.has(record.source_url)) return false;
+    seen.add(record.source_url);
+    return true;
+  }).slice(0, 100);
+}
+
 async function parseHtmlCatalog(response, source, baseOverride) {
   let selectors;
   try { selectors = JSON.parse(source.html_selectors_json || "{}"); } catch { selectors = {}; }
@@ -1631,6 +1757,9 @@ async function parseHtmlCatalog(response, source, baseOverride) {
     }).slice(0, 100);
   }
 
+  const adapterItems = await parseAdapterCardCatalog(response.clone(), source, base);
+  if (adapterItems.length) return adapterItems;
+
   // 通用模式：不需要每个站先手写 CSS 选择器。抽取目录中带封面图的游戏链接，
   // 或者具有明确标题和详情路径的链接；绝不把普通链接猜成下载直链。
   if (!cardSelector || !titleSelector) {
@@ -1648,14 +1777,15 @@ async function parseHtmlCatalog(response, source, baseOverride) {
             const url = safeHttpsUrl(current.source_url, true);
             const path = url ? url.pathname : "/";
             const ignored = /^(登录|注册|首页|更多|下一页|上一页|下载|播放|搜索)$/i.test(title);
-            const isCatalogListing = /\/(?:category|tag|author|search|page|feed)(?:\/|$)/i.test(path) ||
-              /[?&](?:s|cat|category|paged|page)=/i.test(url.search);
             const isVerifiedPlayCsDetail = source.slug === "play-cs" &&
               /^\/download\/en\/(?:cs-1-6|zombie-mod|half-life)\/?$/i.test(path);
-            const isLikelyDetail = /(?:^|\/)(?:game|games|detail|item|play|show|article|post|content)(?:[\/_-]|$)|\/20\d{2}\/\d{1,2}\/|\/\d{3,}(?:\/|\.|$)|[?&](?:p|id|gid|game_id|post_id)=/i.test(path + url.search);
-            if (title.length >= 2 && title.length <= 180 && !ignored && !isCatalogListing && url &&
+            const isLikelyDetail = !!url && isLikelyDetailUrl(source.slug, url.href, {
+              fromCard: Boolean(current.cover_url)
+            });
+            if (title.length >= 2 && title.length <= 180 && !ignored && url &&
                 hostAllowed(url, hosts) && path !== "/" &&
-                (current.cover_url || isVerifiedPlayCsDetail || isLikelyDetail)) {
+                !isCatalogListingUrl(source.slug, url.href) &&
+                (isVerifiedPlayCsDetail || isLikelyDetail)) {
               records.push({ ...current, title });
             }
             current = null;
