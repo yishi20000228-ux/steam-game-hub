@@ -168,7 +168,7 @@ async function searchGames(request, env, ctx) {
   }
   if (q) {
     // LIKE 同时覆盖中文、英文、短词和部分词匹配，避免 FTS 对中文整句搜索漏结果。
-    const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+    const like = `%${q}%`;
     where.push("(g.title LIKE ? OR g.title_en LIKE ? OR g.description LIKE ? OR g.instructions LIKE ? OR g.category LIKE ? OR EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id AND t.name LIKE ?) OR EXISTS (SELECT 1 FROM game_sources qgs JOIN sources qs ON qs.slug=qgs.source_slug WHERE qgs.game_id=g.id AND (qs.name LIKE ? OR qgs.source_url LIKE ?)) OR EXISTS (SELECT 1 FROM downloads qd JOIN game_sources qdgs ON qdgs.id=qd.game_source_id WHERE qdgs.game_id=g.id AND (qd.file_name LIKE ? OR qd.version LIKE ? OR qd.package_name LIKE ?)))");
     binds.push(like, like, like, like, like, like, like, like, like, like, like);
   }
