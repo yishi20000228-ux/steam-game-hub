@@ -18,7 +18,7 @@ test("search includes every published PC/mobile game with an active validated BY
   assert.match(worker, /const SEARCHABLE_GAME_WHERE = .*eligible_s\.slug='byrut'.*eligible_s\.enabled=1/s);
   assert.doesNotMatch(worker.match(/const SEARCHABLE_GAME_WHERE = ([^\n]+)/)[1], /source_url.*LIKE|LIKE.*source_url/i);
   assert.match(worker, /const where = \[SEARCHABLE_GAME_WHERE\]/);
-  const healthBlock = worker.match(/if \\(url\\.pathname === "\\/api\\/health"\\) \\{([\\s\\S]*?)\\n      \\}/)?.[1];
+  const healthBlock = worker.match(/if \(url\.pathname === "\/api\/health"\) \{([\s\S]*?)\n      \}/)?.[1];
   assert.ok(healthBlock, "health endpoint must remain present");
   assert.match(healthBlock, /schema: "not_checked"/);
   assert.doesNotMatch(healthBlock, /ensureCatalogSeed|COUNT\\(/);
