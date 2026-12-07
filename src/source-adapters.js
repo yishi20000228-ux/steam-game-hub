@@ -2,52 +2,10 @@ const COMMON_LISTING_PATH = /\/(?:category|categories|tag|tags|author|search|pag
 const COMMON_LISTING_QUERY = /^(?:s|search|q|page|paged|pn|cat|category|sort|order|filter|offset|limit)$/i;
 
 const ADAPTERS = Object.freeze({
-  xkkgame: {
-    name: "XKKGame",
-    catalogUrls: [
-      "/category/pcgames",
-      "/category/mobile-games",
-      "/category/galgame",
-      "/category/mods",
-      "/category/dlc",
-      "/category/trainers-saves"
-    ],
-    sitemapUrls: ["/sitemap.xml"],
-    listingPaths: [/^\/category\//i, /^\/search\/?$/i, /^\/page\/\d+\/?$/i],
-    detailPaths: [/^\/(?:game|games|article|post|content|detail|resource)\//i, /\.html?$/i],
-    selectors: {
-      card: ".game-card, .game-item, .game-list-item, .games-item, .resource-card, .resource-item, .post-item, .post, .item, article, .list-item",
-      title: "h2 a, h3 a, h4 a, .game-title a, .post-title a, .entry-title a, .title a",
-      link: "h2 a, h3 a, h4 a, .game-title a, .post-title a, .entry-title a, .title a, a[href]",
-      image: "img[data-src], img[data-original], img[data-lazy-src], img[data-echo], img[src]",
-      description: ".excerpt, .summary, .description, .desc, .intro"
-    },
-    pageSize: 20,
-    downloadLinksAuthorized: true
-  },
-  gamebzk: {
-    name: "GameBZK",
-    catalogUrls: ["/new"],
-    sitemapUrls: ["/sitemap.xml", "/sitemap_index.xml"],
-    listingPaths: [
-      /^\/new\/?$/i, /^\/new\/page\/\d+\/?$/i,
-      /^\/(?:hot|latest|rank|ranking|category|tag|search)(?:\/|$)/i
-    ],
-    detailPaths: [/^\/(?:game|games|detail|article|post|resource|item|p)\//i, /\.html?$/i],
-    selectors: {
-      card: ".game-card, .game-item, .game-list-item, .games-item, .resource-card, .resource-item, .post-item, .post, .new-item, .item, .list-item, article",
-      title: "h2 a, h3 a, h4 a, .game-title a, .resource-title a, .post-title a, .entry-title a, .title a",
-      link: "h2 a, h3 a, h4 a, .game-title a, .resource-title a, .post-title a, .entry-title a, .title a, a[href]",
-      image: "img[data-src], img[data-original], img[data-lazy-src], img[data-echo], img[src]",
-      description: ".excerpt, .summary, .description, .desc, .intro"
-    },
-    pageSize: 20,
-    downloadLinksAuthorized: true
-  },
   byrut: {
     name: "BYRUTOR",
     catalogUrls: ["/lastversion-pcgame/"],
-    sitemapUrls: ["/sitemap.xml"],
+    sitemapUrls: ["/sitemap.xml", "/sitemap_index.xml"],
     listingPaths: [
       /^\/lastversion-pcgame\/?$/i,
       /^\/(?:category|search|page|tag|author)(?:\/|$)/i
