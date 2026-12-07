@@ -123,7 +123,7 @@ async function scheduleLiveCollection(env, ctx, { background = true } = {}) {
       const source = await env.DB.prepare(`
         SELECT s.slug FROM sources s
         LEFT JOIN source_collection_stats st ON st.source_slug=s.slug
-        WHERE s.enabled=1 AND s.feed_url IS NOT NULL AND s.feed_format IS NOT NULL AND s.kind NOT IN ('online','retro') AND s.slug != 'vmos'
+        WHERE s.enabled=1 AND s.feed_url IS NOT NULL AND s.feed_format IS NOT NULL AND s.kind NOT IN ('online','retro') AND s.slug='byrut'
         ORDER BY COALESCE(st.last_run_at,'1970-01-01 00:00:00') ASC, s.slug ASC
         LIMIT 1
       `).first();
@@ -1101,7 +1101,7 @@ const STARTER_GAMES = [
 ];
 
 // Bump this only when source-config.json or STARTER_GAMES seed data must be re-applied.
-const CATALOG_SEED_VERSION = "2026-12-07-alicehub-resource-index-v2";
+const CATALOG_SEED_VERSION = "2026-12-07-byrutor-only-full-crawl-v3";
 let catalogInitialization = null;
 async function ensureCatalogSeed(request, env) {
   if (catalogInitialization) return catalogInitialization;
@@ -1124,6 +1124,8 @@ async function ensureCatalogSeed(request, env) {
       if (!response.ok) throw new Error("来源配置文件不可用，无法初始化游戏目录");
       const config = await response.json();
       for (const source of (Array.isArray(config.sources) ? config.sources : [])) await upsertSource(env, source);
+      // Retain Steam as a separate entry, but stop every other resource source from being listed or crawled.
+      await env.DB.prepare("UPDATE sources SET enabled=0 WHERE slug NOT IN ('byrut','steam')").run();
       await importGames(env, STARTER_GAMES);
       // Backfill platform facts for records collected before the normalized platform table existed.
       await env.DB.prepare(`
@@ -2464,8 +2466,8 @@ function extractJsonNextPageUrl(body, headers, currentUrl) {
 async function collectFeeds(env, onlySourceSlug = null) {
   if (!env.DB) return { collected: 0 };
   const sources = onlySourceSlug
-    ? await env.DB.prepare("SELECT * FROM sources WHERE enabled=1 AND feed_url IS NOT NULL AND feed_format IS NOT NULL AND kind NOT IN ('online','retro') AND slug != 'vmos' AND slug=? ORDER BY slug").bind(onlySourceSlug).all()
-    : await env.DB.prepare("SELECT * FROM sources WHERE enabled=1 AND feed_url IS NOT NULL AND feed_format IS NOT NULL AND kind NOT IN ('online','retro') AND slug != 'vmos' ORDER BY slug").all();
+    ? await env.DB.prepare("SELECT * FROM sources WHERE enabled=1 AND feed_url IS NOT NULL AND feed_format IS NOT NULL AND kind NOT IN ('online','retro') AND slug='byrut' AND slug=? ORDER BY slug").bind(onlySourceSlug).all()
+    : await env.DB.prepare("SELECT * FROM sources WHERE enabled=1 AND feed_url IS NOT NULL AND feed_format IS NOT NULL AND kind NOT IN ('online','retro') AND slug='byrut' ORDER BY slug").all();
   let collected = 0;
   const sourceResults = [];
   for (const source of (sources.results || [])) {
@@ -2724,7 +2726,7 @@ export default {
         const cached = await caches.default.match(cacheKey);
         if (cached) return cached;
         await ensureCatalogSeed(request, env);
-        const rows = await env.DB.prepare("SELECT slug,name,homepage,kind,enabled FROM sources WHERE slug != 'vmos' AND kind NOT IN ('online','retro') ORDER BY kind,name").all();
+        const rows = await env.DB.prepare("SELECT slug,name,homepage,kind,enabled FROM sources WHERE slug='byrut'").all();
         const response = json({ items: rows.results || [] }, 200, { "cache-control": "public, max-age=300, stale-while-revalidate=600" });
         ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
         return response;
@@ -2738,7 +2740,7 @@ export default {
       }
       if (url.pathname === "/api/sources/status" && request.method === "GET") {
         await ensureCatalogSeed(request, env);
-        const rows = await env.DB.prepare("SELECT s.slug, s.name, s.homepage, s.kind, s.enabled, CASE WHEN s.feed_url IS NOT NULL AND s.feed_format IS NOT NULL THEN 1 ELSE 0 END AS feed_configured, COUNT(DISTINCT CASE WHEN g.status='published' THEN gs.game_id END) AS game_count, MAX(gs.updated_at) AS last_game_updated, st.last_run_at, st.last_status, st.last_found, st.last_imported, st.last_discovered, st.last_error FROM sources s LEFT JOIN game_sources gs ON gs.source_slug=s.slug LEFT JOIN games g ON g.id=gs.game_id LEFT JOIN source_collection_stats st ON st.source_slug=s.slug GROUP BY s.slug ORDER BY s.kind, s.name").all();
+        const rows = await env.DB.prepare("SELECT s.slug, s.name, s.homepage, s.kind, s.enabled, CASE WHEN s.feed_url IS NOT NULL AND s.feed_format IS NOT NULL THEN 1 ELSE 0 END AS feed_configured, COUNT(DISTINCT CASE WHEN g.status='published' THEN gs.game_id END) AS game_count, MAX(gs.updated_at) AS last_game_updated, st.last_run_at, st.last_status, st.last_found, st.last_imported, st.last_discovered, st.last_error FROM sources s LEFT JOIN game_sources gs ON gs.source_slug=s.slug LEFT JOIN games g ON g.id=gs.game_id LEFT JOIN source_collection_stats st ON st.source_slug=s.slug WHERE s.slug='byrut' GROUP BY s.slug ORDER BY s.kind, s.name").all();
         return json({ items: (rows.results || []).map((row) => ({ ...row, enabled: Boolean(row.enabled), feed_configured: Boolean(row.feed_configured), game_count: Number(row.game_count || 0) })) });
       }
       if (url.pathname.startsWith("/api/game/") && request.method === "GET") return getGame(decodeURIComponent(url.pathname.split("/").pop()), env, ctx, request);
