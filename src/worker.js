@@ -1390,10 +1390,17 @@ function parseJsonCatalog(body, source, base) {
         const version = get(v,versionKeys);
         const downloadHosts = parseJsonArray(source.download_hosts_json);
         const downloadEntries = [
-          ...(Array.isArray(v.downloads) ? v.downloads : []),
-          ...(Array.isArray(v.files) ? v.files : []),
-          ...(Array.isArray(v.assets) ? v.assets : []),
-          ...(Array.isArray(v.attachments) ? v.attachments : []),
+          ...(Array.isArray(v.downloads) ? v.downloads : (v.downloads ? [v.downloads] : [])),
+          ...(Array.isArray(v.files) ? v.files : (v.files ? [v.files] : [])),
+          ...(Array.isArray(v.assets) ? v.assets : (v.assets ? [v.assets] : [])),
+          ...(Array.isArray(v.attachments) ? v.attachments : (v.attachments ? [v.attachments] : [])),
+          ...(Array.isArray(v.download_urls) ? v.download_urls : []),
+          ...(Array.isArray(v.downloadUrls) ? v.downloadUrls : []),
+          ...(Array.isArray(v.download_links) ? v.download_links : []),
+          ...(Array.isArray(v.downloadLinks) ? v.downloadLinks : []),
+          ...(Array.isArray(v.apk_urls) ? v.apk_urls : []),
+          ...(Array.isArray(v.apkUrls) ? v.apkUrls : []),
+          ...(Array.isArray(v.mirrors) ? v.mirrors : []),
           v.download, v.download_url, v.downloadUrl, v.apk_url, v.apkUrl, v.file_url, v.fileUrl
         ].filter(Boolean);
         const sizeBytes = (raw) => {
@@ -1738,7 +1745,12 @@ async function parseHtmlDownloads(response, base, source) {
   let current = null;
   const rewriter = new HTMLRewriter().on("a[href]", {
     element(element) {
-      current = { href: absoluteUrl(element.getAttribute("href") || "", base), label: "" };
+      current = {
+        href: absoluteUrl(element.getAttribute("href") || "", base),
+        label: "",
+        file_name: cleanString(element.getAttribute("download") || element.getAttribute("data-filename") || element.getAttribute("title") || "", 180),
+        size_bytes: element.getAttribute("data-size") || element.getAttribute("data-filesize") || ""
+      };
       element.onEndTag(() => {
         if (!current) return;
         const url = safeHttpsUrl(current.href);
@@ -1747,9 +1759,18 @@ async function parseHtmlDownloads(response, base, source) {
           const isFile = /\.(zip|7z|rar|001|exe|msi|iso|apk|xapk|apkm|apks|obb|dmg|pkg|torrent|tar|gz|bz2|xz|pdf)(?:$|\.)/i.test(path);
           const isDownloadRoute = /download|attachment|\bfile\b/i.test(path) && /下载|download|网盘|安装包|文件/i.test(current.label);
           if (isFile || isDownloadRoute) {
-            let filename = path.split("/").filter(Boolean).pop() || "download.bin";
+            let filename = current.file_name || path.split("/").filter(Boolean).pop() || "download.bin";
             try { filename = decodeURIComponent(filename); } catch {}
-            found.push({ url: url.href, file_name: safeFilename(filename), authorized: true, source_slug: source.slug });
+            const rawSize = String(current.size_bytes || "").replace(/,/g, "");
+            const parsedSize = Number(rawSize);
+            found.push({
+              url: url.href,
+              file_name: safeFilename(filename),
+              mime_type: "application/octet-stream",
+              size_bytes: Number.isFinite(parsedSize) && parsedSize > 0 ? Math.round(parsedSize) : null,
+              authorized: true,
+              source_slug: source.slug
+            });
           }
         }
         current = null;
