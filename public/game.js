@@ -94,12 +94,20 @@
         ...platformLabels,
         `${routesCount} 条来源路线`
       ].filter(Boolean);
-      const primarySource = authorized.length ? null : (downloadSources[0] || sources[0]);
+      const isCatalogUrl = (value) => {
+        try {
+          const parsed = new URL(value);
+          return /\/(?:category|tag|author|search|page|feed)(?:\/|$)/i.test(parsed.pathname) ||
+            /[?&](?:s|cat|category|paged|page)=/i.test(parsed.search);
+        } catch { return true; }
+      };
+      const detailSources = sources.filter(source => source.source_url && !isCatalogUrl(source.source_url));
+      const primarySource = authorized.length ? null : (detailSources[0] || null);
       const heroAction = primarySource
-        ? `<a class="detail-hero-cta" href="${esc(primarySource.source_url)}" target="_blank" rel="noopener noreferrer">直接打开资源站 ↗</a>`
+        ? `<a class="detail-hero-cta" href="${esc(primarySource.source_url)}" target="_blank" rel="noopener noreferrer">打开该游戏详情页 ↗</a>`
         : (authorized[0]
           ? `<a class="detail-hero-cta" href="${esc(authorized[0].direct_url)}" target="_blank" rel="noopener noreferrer">浏览器直连下载游戏 ↓</a>`
-          : '<a class="detail-hero-cta muted" href="#routes">查看可用路线</a>');
+          : '<a class="detail-hero-cta muted" href="#routes">暂无游戏专属下载页</a>');
       const description = game.description
         ? `<p>${esc(game.description)}</p>`
         : '<p class="description-missing">资源站暂未提供可用的文字介绍。可以通过下方资源站页面查看完整介绍。</p>';
