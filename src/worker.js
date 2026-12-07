@@ -1561,7 +1561,7 @@ async function parseAdapterCardCatalog(response, source, base) {
   const descriptionStack = [];
   let activeAnchor = null;
   const currentCard = () => cardStack[cardStack.length - 1] || null;
-  const ignoredTitle = /^(首页|home|登录|注册|搜索|更多|下一页|上一页|下载|播放|分类|游戏大全|最新|热门|全部)$/i;
+  const ignoredTitle = /^(首页|home|登录|注册|搜索|更多|下一页|上一页|下载|播放|分类|游戏大全|最新|热门|全部|cover|thumbnail|poster|logo|封面|缩略图|图标|查看详情)$/i;
   const readImage = (element) => element.getAttribute("data-src") ||
     element.getAttribute("data-original") || element.getAttribute("data-lazy-src") ||
     element.getAttribute("data-echo") || element.getAttribute("src") || "";
@@ -1612,7 +1612,8 @@ async function parseAdapterCardCatalog(response, source, base) {
           if (!url || !hostAllowed(url, hosts) ||
               !isLikelyDetailUrl(source.slug, url.href, { fromCard: true })) return;
           if (!anchor.card.source_url) anchor.card.source_url = url.href;
-          if (!anchor.card.title) anchor.card.title = cleanString(anchor.title || anchor.text, 200);
+          const candidateTitle = cleanString(anchor.title || anchor.text, 200);
+          if (!anchor.card.title && candidateTitle && !ignoredTitle.test(candidateTitle)) anchor.card.title = candidateTitle;
         });
       },
       text(chunk) { if (activeAnchor) activeAnchor.text += chunk.text; }
@@ -1624,9 +1625,8 @@ async function parseAdapterCardCatalog(response, source, base) {
         const raw = readImage(element);
         const image = raw ? safeHttpsUrl(absoluteUrl(raw, base), true) : null;
         if (image && hostAllowed(image, imageHosts) && !card.cover_url) card.cover_url = image.href;
-        if (!card.title && element.getAttribute("alt")) {
-          card.title = cleanString(element.getAttribute("alt"), 200);
-        }
+        const altTitle = cleanString(element.getAttribute("alt") || "", 200);
+        if (!card.title && altTitle && !ignoredTitle.test(altTitle)) card.title = altTitle;
       }
     })
     .on("h1,h2,h3,h4", {
