@@ -247,7 +247,7 @@ async function getGame(slug, env, ctx, request) {
       const directUrl = target && hostAllowed(target, allowedHosts) ? target.href : null;
       const downloadType = target && isKnownCloudShareUrl(download.source_slug, target.href) ? "cloud" : "direct";
       const { upstream_url, download_hosts_json, feed_hosts_json, source_slug, ...publicDownload } = download;
-      return { ...publicDownload, download_type: downloadType };
+      return { ...publicDownload, direct_url: directUrl, download_type: downloadType };
     }).filter((download) => download.download_type !== "cloud" && download.direct_url && download.id)
   }, 200, { "cache-control": "public, max-age=120, stale-while-revalidate=300" });
   ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
