@@ -2803,10 +2803,10 @@ export default {
             published_games: Number(counts?.published_games || 0),
             searchable_games: Number(counts?.searchable_games || 0),
             sources: Number(counts?.sources || 0),
-            enabled_sources: Number(counts?.enabled_sources || 0), version: "3.0.3" });
+            enabled_sources: Number(counts?.enabled_sources || 0), version: "3.0.4" });
         } catch (error) {
           console.error("Health/schema initialization failed:", error?.stack || error);
-          return json({ ok: false, database: true, schema: false, error: cleanString(error?.message || String(error), 500), version: "3.0.3" }, 500);
+          return json({ ok: false, database: true, schema: false, error: cleanString(error?.message || String(error), 500), version: "3.0.4" }, 500);
         }
       }
       if (url.pathname === "/api/steam/search" && request.method === "GET") return steamStoreSearch(request, env, ctx);
