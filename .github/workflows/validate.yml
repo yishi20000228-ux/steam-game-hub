@@ -81,16 +81,10 @@ jobs:
           node --check .edgeone/cloud-functions/api-node/index.mjs
       - name: Check live Worker smoke test script
         run: node --check scripts/check-live-worker.mjs
-      - name: Deploy Cloudflare Worker when deployment token is configured
+      - name: Use Cloudflare Git integration for Worker deployment
         if: github.event_name == 'push'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "::warning::Worker deployment skipped: add CLOUDFLARE_API_TOKEN to GitHub Actions secrets."
-          else
-            npx --yes wrangler@latest deploy
-          fi
+          echo "Worker deployment is handled by the Cloudflare Git integration; no GitHub API token is required here."
       - name: Verify deployed Cloudflare Worker and D1 search endpoint
         if: github.event_name == 'push'
         env:
