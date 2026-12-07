@@ -174,8 +174,7 @@ async function searchGames(request, env, ctx) {
   const stmt = env.DB.prepare(`
     SELECT g.id, g.slug, g.title, g.title_en, substr(g.description, 1, 240) AS description, g.localized_json, g.cover_url, g.category,
       g.play_url, g.embed_allowed, g.updated_at,
-      (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags,
-
+      (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags
     FROM games g WHERE ${whereSql}
     ORDER BY g.updated_at DESC, g.id DESC LIMIT ? OFFSET ?
   `).bind(...binds, limit, offset);
