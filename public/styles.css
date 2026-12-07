@@ -330,3 +330,5 @@ body{background:#f5f7fb;color:#172033}
 .detail-poster-fallback .generated-cover-emblem{font-size:clamp(38px,5vw,62px)}
 .detail-poster-fallback .generated-cover-title{font-size:clamp(16px,2vw,22px)}
 @media(max-width:760px){.generated-cover{padding:13px}.generated-cover-brand{font-size:8px}.generated-cover-emblem{font-size:44px}.generated-cover-title{font-size:18px}.generated-cover-meta{font-size:9px}.generated-cover-foot{font-size:7px}.detail-poster-fallback.generated-cover{padding:10px}}
+
+.resource-checksum{display:block;overflow-wrap:anywhere;word-break:break-all;color:#77869b;font-size:9px;line-height:1.45}
