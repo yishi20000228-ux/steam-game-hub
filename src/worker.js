@@ -155,8 +155,8 @@ async function searchGames(request, env, ctx) {
   const offset = (page - 1) * limit;
   const where = ["g.status = 'published'", "g.game_type NOT IN ('online','retro')", "EXISTS (SELECT 1 FROM game_sources free_gs JOIN sources free_s ON free_s.slug=free_gs.source_slug WHERE free_gs.game_id=g.id AND free_s.slug NOT IN ('steam','vmos') AND free_s.kind NOT IN ('online','retro') AND free_s.enabled=1)"];
   const binds = [];
-  if (type === "mobile") { where.push("(g.game_type='mobile' OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='mobile')) AND NOT EXISTS (SELECT 1 FROM game_sources pgs JOIN sources ps ON ps.slug=pgs.source_slug WHERE pgs.game_id=g.id AND ps.kind='pc')"); }
-  else if (type === "pc") { where.push("(EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='pc') OR (g.game_type='pc' AND NOT EXISTS (SELECT 1 FROM game_platforms mobile_gp WHERE mobile_gp.game_id=g.id AND mobile_gp.platform='mobile')))"); }
+  if (type === "mobile") { where.push("EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='mobile' AND (gp.source_slug='xkkgame' OR gp.source_slug IN (SELECT slug FROM sources WHERE kind='mobile' AND enabled=1)))"); }
+  else if (type === "pc") { where.push("NOT EXISTS (SELECT 1 FROM game_platforms mgp WHERE mgp.game_id=g.id AND mgp.platform='mobile' AND (mgp.source_slug='xkkgame' OR mgp.source_slug IN (SELECT slug FROM sources WHERE kind='mobile' AND enabled=1)))"); }
 
   else if (ALLOWED_GAME_TYPES.has(type)) { where.push("g.game_type = ?"); binds.push(type); }
   else { where.push("g.game_type NOT IN ('online','retro')"); }
@@ -175,13 +175,13 @@ async function searchGames(request, env, ctx) {
   const count = await env.DB.prepare(`SELECT COUNT(*) AS total FROM games g WHERE ${whereSql}`).bind(...binds).first();
   const stmt = env.DB.prepare(`
     SELECT g.id, g.slug, g.title, g.title_en, substr(g.description, 1, 240) AS description, g.cover_url, g.category,
-      CASE WHEN EXISTS (SELECT 1 FROM game_platforms pm WHERE pm.game_id=g.id AND pm.platform='mobile')
-      AND NOT EXISTS (SELECT 1 FROM game_sources mgs JOIN sources ms ON ms.slug=mgs.source_slug WHERE mgs.game_id=g.id AND ms.kind='pc')
-      THEN 'mobile' ELSE g.game_type END AS game_type,
-      (SELECT GROUP_CONCAT(gp.platform, '|') FROM game_platforms gp WHERE gp.game_id=g.id) AS platforms,
+      CASE WHEN EXISTS (SELECT 1 FROM game_platforms pm WHERE pm.game_id=g.id AND pm.platform='mobile' AND (pm.source_slug='xkkgame' OR pm.source_slug IN (SELECT slug FROM sources WHERE kind='mobile' AND enabled=1)))
+        AND NOT EXISTS (SELECT 1 FROM game_platforms pcp WHERE pcp.game_id=g.id AND pcp.platform='pc')
+      THEN 'mobile' ELSE 'pc' END AS game_type,
+      (SELECT GROUP_CONCAT(gp.platform, '|') FROM game_platforms gp WHERE gp.game_id=g.id AND (gp.platform!='mobile' OR gp.source_slug='xkkgame' OR gp.source_slug IN (SELECT slug FROM sources WHERE kind='mobile' AND enabled=1))) AS platforms,
       g.play_url, g.embed_allowed, g.updated_at,
       (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags,
-      (SELECT GROUP_CONCAT(DISTINCT s.name) FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1) AS source_names,
+      (SELECT GROUP_CONCAT(DISTINCT s.name) FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND s.kind IN ('pc','mobile') AND s.slug NOT IN ('steam','vmos') AND gs.source_url != s.homepage AND s.enabled=1) AS source_names,
       (SELECT GROUP_CONCAT(s.name || '::' || gs.source_url, '|||') FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1) AS source_links,
       (SELECT COUNT(*) FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id WHERE gs.game_id=g.id AND d.status='active' AND d.is_authorized=1) AS download_count,
       (SELECT MIN(d.id) FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id WHERE gs.game_id=g.id AND d.status='active' AND d.is_authorized=1) AS first_download_id
@@ -192,8 +192,8 @@ async function searchGames(request, env, ctx) {
   const items = (result.results || []).map((row) => ({
     ...row,
     cover: row.cover_url ? `/api/image/${row.id}` : null,
-    tags: row.tags ? row.tags.split("|").filter(value => value && !(row.game_type !== "mobile" && ["手机游戏","手机","安卓游戏","手游"].includes(value))) : [],
-    platforms: row.platforms ? row.platforms.split("|").filter(value => value && !(row.game_type !== "mobile" && value === "mobile")) : [],
+    tags: row.tags ? row.tags.split("|").filter(value => value && !(row.game_type !== "mobile" && ["手机游戏","手机","安卓游戏","手游","Android"].includes(value))) : [],
+    platforms: row.platforms ? row.platforms.split("|").filter(Boolean) : [],
     sources: row.source_names ? row.source_names.split(",").filter(Boolean) : [],
     source_links: row.source_links ? row.source_links.split("|||").map((entry) => { const i = entry.indexOf("::"); return i > 0 ? { name: entry.slice(0, i), url: entry.slice(i + 2) } : null; }).filter(Boolean) : [],
     first_download_id: row.first_download_id || null,
@@ -238,12 +238,12 @@ async function getGame(slug, env, ctx, request) {
   `).bind(slug).first();
   if (!row) return json({ error: "游戏不存在" }, 404);
   const [platformRows, sourceRows, downloadRows] = await Promise.all([
-    env.DB.prepare("SELECT gp.platform FROM game_platforms gp WHERE gp.game_id=? AND NOT (gp.platform='mobile' AND EXISTS (SELECT 1 FROM game_sources pgs JOIN sources ps ON ps.slug=pgs.source_slug WHERE pgs.game_id=gp.game_id AND ps.kind='pc'))").bind(row.id).all(),
+    env.DB.prepare("SELECT gp.platform FROM game_platforms gp WHERE gp.game_id=? AND (gp.platform!='mobile' OR gp.source_slug='xkkgame' OR gp.source_slug IN (SELECT slug FROM sources WHERE kind='mobile' AND enabled=1))").bind(row.id).all(),
     env.DB.prepare(`SELECT s.name, s.slug, s.kind, s.homepage, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND s.slug NOT IN ('steam','vmos') AND s.kind IN ('pc','mobile') AND s.enabled=1 ORDER BY s.name`).bind(row.id).all(),
     env.DB.prepare(`SELECT d.id, d.file_name, d.mime_type, d.size_bytes, d.version, d.platform, d.architecture, d.sha256, d.package_name, s.name AS source_name FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all()
   ]);
   const platforms = (platformRows.results || []).map((entry) => entry.platform);
-  if (platforms.includes("mobile")) row.game_type = "mobile";
+  if (platforms.includes("mobile") && !platforms.includes("pc")) row.game_type = "mobile";
   // Never block a detail-page view on serial fetches to third-party game sites.
   // Scheduled metadata enrichment fills missing descriptions and covers in the background.
   const response = json({
@@ -253,7 +253,7 @@ async function getGame(slug, env, ctx, request) {
     platforms,
     description: row.description || "",
     cover: row.cover_url ? `/api/image/${row.id}` : null,
-    tags: row.tags ? row.tags.split("|").filter(value => value && !(platforms.includes("mobile") === false && ["手机游戏","手机","安卓游戏","手游"].includes(value))) : [],
+    tags: row.tags ? row.tags.split("|").filter(value => value && !(platforms.includes("mobile") === false && ["手机游戏","手机","安卓游戏","手游","Android"].includes(value))) : [],
     sources: sourceRows.results || [],
     downloads: downloadRows.results || []
   }, 200, { "cache-control": "public, max-age=120, stale-while-revalidate=300" });
@@ -1052,6 +1052,8 @@ async function importGames(env, items) {
     if (!title) continue;
     const titleEn = cleanString(item.title_en, 200);
     const slug = cleanString(item.slug, 80) || stableSlug(title, titleEn);
+    const platforms = inferGamePlatforms(item, item.source_slug, item.catalog_url || item.source_url);
+    const mobileOnly = platforms.includes("mobile") && !platforms.includes("pc");
     const type = item.game_type === "mobile" ? "pc" : (ALLOWED_GAME_TYPES.has(item.game_type) ? item.game_type : "pc");
     const rawCoverUrl = item.cover_url ? safeHttpsUrl(item.cover_url) : null;
     const coverSourceSlug = cleanString(item.cover_source_slug || item.source_slug, 50).toLowerCase() || null;
@@ -1063,11 +1065,10 @@ async function importGames(env, items) {
       cover_source_slug=COALESCE(excluded.cover_source_slug,games.cover_source_slug),category=CASE WHEN excluded.category!='未分类' THEN excluded.category ELSE games.category END,game_type=CASE WHEN games.game_type IN ('online','retro') THEN games.game_type ELSE excluded.game_type END,play_url=COALESCE(excluded.play_url,games.play_url),
       embed_allowed=MAX(games.embed_allowed,excluded.embed_allowed),status='published',updated_at=CURRENT_TIMESTAMP`)
       .bind(slug, title, titleEn, cleanString(item.description, 5000), cleanString(item.instructions, 2000), coverUrl?.href || null, coverSourceSlug,
-        (item.game_type === "mobile" ? "手机游戏" : (cleanString(item.category, 60) || "未分类")), type,
+        (mobileOnly ? "手机游戏" : (cleanString(item.category, 60) || "未分类")), type,
         null, 0).run();
     const game = await env.DB.prepare("SELECT id FROM games WHERE slug=?").bind(slug).first();
     if (!game) continue;
-    const platforms = inferGamePlatforms(item, item.source_slug, item.catalog_url || item.source_url);
     const rawTags = Array.isArray(item.tags) ? item.tags : parseTags(item.tags);
     const fileText = [item.file_name,item.filename,item.file_type,item.mime_type,item.download_url,item.file_url,item.apk_url,item.file_hints,item.archive_contents,item.inner_files,item.file_list,
       ...(Array.isArray(item.downloads)?item.downloads.flatMap(d=>[d.file_name,d.filename,d.mime_type,d.url,d.file_url,d.file_hints,d.archive_contents]):[])].filter(Boolean).join(" ").toLowerCase();
