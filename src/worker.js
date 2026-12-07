@@ -5,6 +5,7 @@ const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache
 const MAX_IMPORT_BYTES = 1_000_000;
 const MAX_IMPORT_GAMES = 500;
 const ALLOWED_GAME_TYPES = new Set(["pc", "mobile"]);
+const SEARCHABLE_GAME_WHERE = "g.status = 'published' AND g.game_type NOT IN ('online','retro') AND EXISTS (SELECT 1 FROM game_sources eligible_gs JOIN sources eligible_s ON eligible_s.slug=eligible_gs.source_slug WHERE eligible_gs.game_id=g.id AND eligible_s.slug='byrut' AND eligible_s.enabled=1 AND (lower(eligible_gs.source_url) LIKE '%.html%' OR lower(eligible_gs.source_url) LIKE '%index.php%'))"
 
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extraHeaders } });
@@ -156,9 +157,9 @@ async function searchGames(request, env, ctx) {
   const page = Math.max(1, Math.min(1000, Number(url.searchParams.get("page")) || 1));
   const limit = Math.max(1, Math.min(40, Number(url.searchParams.get("limit")) || 24));
   const offset = (page - 1) * limit;
-  const where = ["g.status = 'published'", "g.game_type NOT IN ('online','retro')", "EXISTS (SELECT 1 FROM game_sources free_gs JOIN sources free_s ON free_s.slug=free_gs.source_slug WHERE free_gs.game_id=g.id AND free_s.slug NOT IN ('steam','vmos') AND free_s.kind NOT IN ('online','retro') AND free_s.enabled=1)"];
+  const where = [SEARCHABLE_GAME_WHERE];
   const binds = [];
-  if (sourceSlug) { where.push("EXISTS (SELECT 1 FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND s.slug=?)"); binds.push(sourceSlug); }
+  if (sourceSlug) { where.push("EXISTS (SELECT 1 FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND s.slug=? AND s.slug='byrut' AND s.enabled=1)"); binds.push(sourceSlug); }
   if (tag) {
     where.push("EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id = gt.tag_id WHERE gt.game_id = g.id AND lower(t.name) = lower(?))");
     binds.push(tag);
@@ -896,10 +897,18 @@ async function importGames(env, items) {
   let imported = 0;
   let skippedDownloads = 0;
   for (const item of items) {
+    const itemSources = Array.isArray(item.sources) ? item.sources : (item.source_slug ? [{ slug: item.source_slug, source_url: item.source_url || item.play_url || "" }] : []);
+    const byrutSourceItem = itemSources.find((sourceItem) => cleanString(sourceItem.slug, 50).toLowerCase() === "byrut");
+    const sourceUrl = safeHttpsUrl(item.source_url || byrutSourceItem?.source_url || "", true);
+    const byrutSource = await getSource(env, "byrut");
+    if (!byrutSource || !byrutSource.enabled || !sourceUrl ||
+        !hostAllowed(sourceUrl, parseJsonArray(byrutSource.feed_hosts_json)) ||
+        !isLikelyDetailUrl("byrut", sourceUrl.href)) continue;
     const title = cleanString(item.title, 200);
     if (!title) continue;
     const titleEn = cleanString(item.title_en, 200);
-    const slug = cleanString(item.slug, 80) || stableSlug(title, titleEn);
+    const existingSourceGame = await env.DB.prepare("SELECT g.slug FROM game_sources gs JOIN games g ON g.id=gs.game_id WHERE gs.source_slug='byrut' AND gs.source_url=? LIMIT 1").bind(sourceUrl.href).first();
+    const slug = cleanString(existingSourceGame?.slug, 80) || cleanString(item.slug, 80) || stableSlug(title, titleEn);
     const type = item.game_type === "mobile" ? "pc" : (ALLOWED_GAME_TYPES.has(item.game_type) ? item.game_type : "pc");
     const rawCoverUrl = item.cover_url ? safeHttpsUrl(item.cover_url) : null;
     const coverSourceSlug = cleanString(item.cover_source_slug || item.source_slug, 50).toLowerCase() || null;
@@ -936,13 +945,13 @@ async function importGames(env, items) {
       if (tagRow) await env.DB.prepare("INSERT OR IGNORE INTO game_tags(game_id,tag_id) VALUES (?,?)").bind(game.id, tagRow.id).run();
     }
 
-    const sourceItems = Array.isArray(item.sources) ? item.sources : (item.source_slug ? [{ slug: item.source_slug, source_url: item.source_url || item.play_url || "" }] : []);
+    const sourceItems = itemSources.filter((sourceItem) => cleanString(sourceItem.slug, 50).toLowerCase() === "byrut");
     const gameSourceIds = new Map();
     for (const sourceItem of sourceItems) {
       const sourceSlug = cleanString(sourceItem.slug, 50).toLowerCase();
       if (!sourceSlug) continue;
       const source = await getSource(env, sourceSlug);
-      if (!source) continue;
+      if (!source || !source.enabled || sourceSlug !== "byrut") continue;
       const sourceUrl = safeHttpsUrl(sourceItem.source_url || source.homepage, true);
       if (!sourceUrl) continue;
       await env.DB.prepare(`INSERT INTO game_sources(game_id,source_slug,source_url,source_item_id,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)
@@ -1347,7 +1356,7 @@ function parseJsonCatalog(body, source, base) {
     const isDownloadAsset = /\.(?:apk|xapk|apkm|apks|obb|zip|7z|rar|iso|exe|msi|dmg|pkg)(?:$|\.)/i.test(rawPath);
     if(title.length>=2&&raw&&!isDownloadAsset){
       const u=safeHttpsUrl(absoluteUrl(raw,base),true);
-      if(u&&hostAllowed(u,hosts)&&u.pathname!=="/"&&!isCatalogListingUrl(source.slug,u.href)&&!/(首页|home|登录|注册|更多|搜索|分类|游戏大全|下载|播放|下一页|上一页)/i.test(title)){
+      if(u&&hostAllowed(u,hosts)&&u.pathname!=="/"&&!isCatalogListingUrl(source.slug,u.href)&&isLikelyDetailUrl(source.slug,u.href)&&!/(首页|home|登录|注册|更多|搜索|分类|游戏大全|下载|播放|下一页|上一页)/i.test(title)){
         const img=get(v,imageKeys) || embeddedImage;
         const description = get(v,descKeys) || String(renderedExcerpt).replace(/<[^>]*>/g," ");
         const instructions = get(v,instructionKeys).replace(/<[^>]*>/g, " ").trim();
@@ -2079,7 +2088,7 @@ async function collectSitemapBatch(env, source) {
     }
     sitemapUrls = [...new Set(sitemapUrls)].filter((value) => {
       const url = safeHttpsUrl(value);
-      return url && !isCatalogListingUrl(source.slug, url.href) &&
+      return url && !isCatalogListingUrl(source.slug, url.href) && isLikelyDetailUrl(source.slug, url.href) &&
         !/\.(?:jpg|jpeg|png|gif|webp|svg|css|js|xml|pdf|zip|rar|7z|exe|msi|apk|torrent)(?:$|\?)/i.test(url.pathname);
     });
   }
@@ -2731,9 +2740,21 @@ export default {
         if (!env.DB) return json({ ok: false, database: false, schema: false, error: "D1 binding DB missing" }, 503);
         try {
           await ensureCatalogSeed(request, env);
-          const check = await env.DB.prepare("SELECT COUNT(*) AS total FROM games WHERE status='published'").first();
-          const sources = await env.DB.prepare("SELECT COUNT(*) AS total FROM sources").first();
-          return json({ ok: true, database: true, schema: true, games: Number(check?.total || 0), sources: Number(sources?.total || 0), version: "3.0.1" });
+          const counts = await env.DB.prepare(`
+            SELECT
+              (SELECT COUNT(*) FROM games) AS database_games,
+              (SELECT COUNT(*) FROM games WHERE status='published') AS published_games,
+              (SELECT COUNT(*) FROM games g WHERE ${SEARCHABLE_GAME_WHERE}) AS searchable_games,
+              (SELECT COUNT(*) FROM sources) AS sources,
+              (SELECT COUNT(*) FROM sources WHERE enabled=1) AS enabled_sources
+          `).first();
+          return json({ ok: true, database: true, schema: true,
+            games: Number(counts?.published_games || 0),
+            database_games: Number(counts?.database_games || 0),
+            published_games: Number(counts?.published_games || 0),
+            searchable_games: Number(counts?.searchable_games || 0),
+            sources: Number(counts?.sources || 0),
+            enabled_sources: Number(counts?.enabled_sources || 0), version: "3.0.2" });
         } catch (error) {
           console.error("Health/schema initialization failed:", error?.stack || error);
           return json({ ok: false, database: true, schema: false, error: cleanString(error?.message || String(error), 500), version: "3.0.1" }, 500);

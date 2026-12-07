@@ -50,3 +50,10 @@ test("catalog URL builder rejects non-HTTPS and deduplicates URLs", () => {
   assert.equal(urls.includes("http://evil.example/"),false);
   assert.equal(urls.filter(url=>url==="https://byrutgame.org/lastversion-pcgame/").length,1);
 });
+
+test("BYRUTOR only treats concrete detail permalinks as importable", () => {
+  assert.equal(isLikelyDetailUrl("byrut", "https://byrutgame.org/lastversion-pcgame/"), false);
+  assert.equal(isLikelyDetailUrl("byrut", "https://byrutgame.org/category/action/"), false);
+  assert.equal(isLikelyDetailUrl("byrut", "https://byrutgame.org/sample-game.html"), true);
+  assert.equal(isLikelyDetailUrl("byrut", "https://byrutgame.org/images/cover.jpg"), false);
+});

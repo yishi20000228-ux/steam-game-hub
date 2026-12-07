@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 
 const origin = (process.env.WORKER_ORIGIN || "https://steam-game-hub.yishi2000228.workers.dev").replace(/\/+$/, "");
-const expectedVersion = "3.0.1";
+const expectedVersion = "3.0.2";
 const attempts = 12;
 let lastHealth = null;
 let lastError = null;
@@ -40,7 +40,10 @@ for (let attempt = 1; attempt <= attempts; attempt++) {
         workerVersion: health.version,
         database: true,
         schema: true,
-        publishedGames: health.games,
+        publishedGames: health.published_games ?? health.games,
+        databaseGames: health.database_games,
+        searchableGames: health.searchable_games,
+        enabledSources: health.enabled_sources,
         sources: health.sources,
         searchEndpoint: "ok"
       }, null, 2));
