@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 
 const origin = (process.env.WORKER_ORIGIN || "https://steam-game-hub.yishi2000228.workers.dev").replace(/\/+$/, "");
-const expectedVersion = "3.0.2";
+const expectedVersion = "3.0.3";
 const attempts = 12;
 let lastHealth = null;
 let lastError = null;
@@ -20,6 +20,12 @@ for (let attempt = 1; attempt <= attempts; attempt++) {
     lastHealth = { status: response.status, ...health };
     if (response.ok && health.ok === true && health.database === true &&
         health.schema === true && health.version === expectedVersion) {
+      const sourcesResponse = await fetch(new URL("/api/sources", origin), { headers: { Accept: "application/json", "Cache-Control": "no-cache" }, signal: AbortSignal.timeout(10000) });
+      const sources = await sourcesResponse.json();
+      if (!sourcesResponse.ok || !Array.isArray(sources.items) || sources.items.some(item => item.slug !== "byrut" || Number(item.enabled) !== 1)) throw new Error("Sources smoke test failed: " + JSON.stringify(sources).slice(0, 500));
+      const translationResponse = await fetch(new URL("/api/translation/status", origin), { headers: { Accept: "application/json", "Cache-Control": "no-cache" }, signal: AbortSignal.timeout(10000) });
+      const translation = await translationResponse.json();
+      if (!translationResponse.ok || !Number.isFinite(Number(translation.total))) throw new Error("Translation coverage endpoint failed: " + JSON.stringify(translation).slice(0, 500));
       const probe = new URL("/api/search", origin);
       probe.searchParams.set("page", "1");
       probe.searchParams.set("limit", "1");
@@ -45,7 +51,9 @@ for (let attempt = 1; attempt <= attempts; attempt++) {
         searchableGames: health.searchable_games,
         enabledSources: health.enabled_sources,
         sources: health.sources,
-        searchEndpoint: "ok"
+        searchEndpoint: "ok",
+        sourcesEndpoint: "ok",
+        translationCoverage: translation
       }, null, 2));
       process.exit(0);
     }
