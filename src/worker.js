@@ -1648,11 +1648,14 @@ async function parseHtmlCatalog(response, source, baseOverride) {
             const url = safeHttpsUrl(current.source_url, true);
             const path = url ? url.pathname : "/";
             const ignored = /^(登录|注册|首页|更多|下一页|上一页|下载|播放|搜索)$/i.test(title);
+            const isCatalogListing = /\/(?:category|tag|author|search|page|feed)(?:\/|$)/i.test(path) ||
+              /[?&](?:s|cat|category|paged|page)=/i.test(url.search);
             const isVerifiedPlayCsDetail = source.slug === "play-cs" &&
               /^\/download\/en\/(?:cs-1-6|zombie-mod|half-life)\/?$/i.test(path);
-            if (title.length >= 2 && title.length <= 180 && !ignored && url &&
+            const isLikelyDetail = /(?:^|\/)(?:game|games|detail|item|play|show|article|post|content)(?:[\/_-]|$)|\/20\d{2}\/\d{1,2}\/|\/\d{3,}(?:\/|\.|$)|[?&](?:p|id|gid|game_id|post_id)=/i.test(path + url.search);
+            if (title.length >= 2 && title.length <= 180 && !ignored && !isCatalogListing && url &&
                 hostAllowed(url, hosts) && path !== "/" &&
-                (current.cover_url || isVerifiedPlayCsDetail || /(?:game|games|detail|item|play|show|archives|article|post|content|g)(?:[\/_-]|$)|\/\d{3,}(?:\/|\.|$)|[?&](?:id|gid|game_id)=/i.test(path + url.search))) {
+                (current.cover_url || isVerifiedPlayCsDetail || isLikelyDetail)) {
               records.push({ ...current, title });
             }
             current = null;
