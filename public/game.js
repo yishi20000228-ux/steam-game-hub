@@ -6,6 +6,25 @@
   const inlinePlaySourceSlugs = new Set(["80joy", "cartoongames", "fruit-ninja-web", "slither", "slowroads", "play-cs", "board-games", "douyin-mini", "yikm"]);
   const hostOf = (value) => { try { return new URL(value).hostname.replace(/^www\./i, ""); } catch { return "资源站"; } };
   const mark = (name) => esc(String(name || "G").trim().slice(0, 2).toUpperCase());
+  const fileFormat = (download) => {
+    const name = String(download?.file_name || "");
+    const ext = name.match(/\.([a-z0-9]{1,8})$/i)?.[1];
+    if (ext) return ext.toUpperCase();
+    const mime = String(download?.mime_type || "").toLowerCase();
+    if (mime === "application/vnd.android.package-archive") return "APK";
+    if (mime.includes("zip")) return "ZIP";
+    if (mime.includes("x-7z")) return "7Z";
+    if (mime.includes("rar")) return "RAR";
+    return mime && mime !== "application/octet-stream" ? mime.split("/").pop().toUpperCase() : "文件";
+  };
+  const formatBytes = (value) => {
+    const bytes = Number(value);
+    if (!Number.isFinite(bytes) || bytes <= 0) return "";
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    const unitIndex = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+    const amount = bytes / Math.pow(1024, unitIndex);
+    return `${amount >= 100 ? amount.toFixed(0) : amount >= 10 ? amount.toFixed(1) : amount.toFixed(2)} ${units[unitIndex]}`;
+  };
   const generatedCover = (item) => {
     const seedText = String(item.slug || item.title || "game");
     let seed = 0;
@@ -32,11 +51,14 @@
       </div>
     </article>`;
   };
-  const authorizedCard = (download) => `<article class="source-route-card authorized-card">
-    <div class="source-route-mark verified-mark">✓</div>
-    <div class="source-route-copy"><strong>${esc(download.source_name)}</strong><span>${esc(download.file_name)}</span><small>本站授权文件下载</small></div>
-    <div class="source-route-actions"><a class="route-action primary" href="/api/download/${Number(download.id)}">本站下载 ↓</a></div>
-  </article>`;
+  const authorizedCard = (download) => {
+    const metadata = [fileFormat(download), formatBytes(download.size_bytes)].filter(Boolean).join(" · ");
+    return `<article class="source-route-card authorized-card">
+      <div class="source-route-mark verified-mark">✓</div>
+      <div class="source-route-copy"><strong>${esc(download.source_name)}</strong><span>${esc(download.file_name)}</span><small>已授权文件 · ${esc(metadata || "文件信息由来源提供")}</small></div>
+      <div class="source-route-actions"><a class="route-action primary" href="/api/download/${Number(download.id)}">本站下载 ↓</a></div>
+    </article>`;
+  };
   const empty = (message) => `<div class="route-empty-state">${esc(message)}</div>`;
 
   if (!slug) {
