@@ -837,7 +837,15 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
   if (/^(?:text\/html|application\/xhtml\+xml)/i.test(contentType) && status >= 200 && status < 300) {
     const proxyConfig = { hosts, base: finalUrl.href, slug: steam ? "steam" : slug };
     const proxyScript = "<script>(" + sourceProxyBrowserBootstrap.toString() + ")(" + JSON.stringify(proxyConfig).replace(/</g, "\\u003c") + ");</script>";
-    const rewriter = new HTMLRewriter().on("*", {
+    const rewriter = new HTMLRewriter().on("a[href]", {
+      element(element) {
+        if (!steam) return;
+        try {
+          const candidate = new URL(element.getAttribute("href") || "", finalUrl.href);
+          if (isSteamAuthRoute(candidate)) element.remove();
+        } catch {}
+      }
+    }).on("*", {
       element(element) {
         for (const attr of ["href","src","action","poster","data-src","data-original","data-lazy-src"]) {
           const value = element.getAttribute(attr);
@@ -850,7 +858,10 @@ async function sourceSiteProxy(request, env, slug, steam = false) {
         const style = element.getAttribute("style");
         if (style) element.setAttribute("style", style.replace(/url\((['"]?)(.*?)\1\)/gi, (match, quote, value) => 'url("' + rewriteProxyUrl(value, finalUrl.href, steam ? "steam" : slug, hosts) + '")'));
       }
-    }).on("head", { element(element) { element.prepend(proxyScript, { html: true }); } });
+    }).on("head", { element(element) {
+      element.prepend(proxyScript, { html: true });
+      if (steam) element.append('<style>.global_action_link[href*="login"],a[href*="/login"],a[href*="openid"],a[href*="account/"],#global_action_menu a[href*="login"]{display:none!important}</style>', { html: true });
+    } });
     const headers = new Headers({ "content-type": contentType, "cache-control": "no-store", "x-content-type-options": "nosniff" });
     if (!steam) appendProxyCookies(headers, upstream.headers, finalUrl.hostname, proxyPath, hosts, redirectCookies);
     return rewriter.transform(new Response(upstream.body, { status, headers }));
@@ -926,6 +937,80 @@ async function steamStoreSearch(request, env, ctx) {
   } catch (error) {
     console.warn("Steam Store search proxy failed:", error?.message || error);
     return json({ error: "暂时无法从服务器连接 Steam 商店搜索接口，请稍后重试" }, 502);
+  }
+}
+
+
+function stripSteamHtml(value, max = 12000) {
+  return cleanString(String(value || "")
+    .replace(/<script\b[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:p|div|li|h[1-6])\s*>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/[ \t]{2,}/g, " "), max);
+}
+
+async function steamAppDetails(request, ctx) {
+  const url = new URL(request.url);
+  const id = Number(url.searchParams.get("id"));
+  if (!Number.isSafeInteger(id) || id <= 0) return json({ error: "Steam 游戏 ID 无效" }, 400);
+  const cacheKey = new Request("https://cache.local/api/steam/app?id=" + id);
+  const cached = await caches.default.match(cacheKey);
+  if (cached) return cached;
+  try {
+    const upstreamUrl = new URL("https://store.steampowered.com/api/appdetails/");
+    upstreamUrl.search = new URLSearchParams({ appids: String(id), l: "schinese", cc: "cn" }).toString();
+    const upstream = await fetch(upstreamUrl.href, {
+      headers: { Accept: "application/json", "User-Agent": "SteamGameHub/1.0 (+public game catalog)" },
+      redirect: "follow"
+    });
+    if (!upstream.ok) return json({ error: "Steam 游戏资料暂时不可用（HTTP " + upstream.status + "）" }, 502);
+    const payload = await upstream.json();
+    const record = payload[String(id)];
+    if (!record?.success || !record.data) return json({ error: "Steam 商店没有返回这款游戏的公开资料" }, 404);
+    const data = record.data;
+    const image = (raw) => {
+      const target = safeHttpsUrl(raw || "");
+      return target && hostAllowed(target, ["steamstatic.com"]) && /^\/(?:steam|public|store_item_assets)\//i.test(target.pathname)
+        ? "/api/steam/image?url=" + encodeURIComponent(target.href) : null;
+    };
+    const game = {
+      id,
+      title: cleanString(data.name, 200),
+      type: cleanString(data.type, 40),
+      short_description: stripSteamHtml(data.short_description, 1200),
+      description: stripSteamHtml(data.detailed_description || data.about_the_game || data.short_description, 16000),
+      header_image: image(data.header_image || data.capsule_image),
+      background: image(data.background),
+      developers: Array.isArray(data.developers) ? data.developers.map(v => cleanString(v,100)).filter(Boolean).slice(0,12) : [],
+      publishers: Array.isArray(data.publishers) ? data.publishers.map(v => cleanString(v,100)).filter(Boolean).slice(0,12) : [],
+      release_date: cleanString(data.release_date?.date, 80),
+      coming_soon: Boolean(data.release_date?.coming_soon),
+      is_free: Boolean(data.is_free),
+      price: cleanString(data.price_overview?.final_formatted || (data.is_free ? "免费游玩" : ""), 80),
+      genres: Array.isArray(data.genres) ? data.genres.map(v => cleanString(v.description,60)).filter(Boolean).slice(0,20) : [],
+      categories: Array.isArray(data.categories) ? data.categories.map(v => cleanString(v.description,60)).filter(Boolean).slice(0,24) : [],
+      platforms: Object.entries(data.platforms || {}).filter(([,enabled]) => Boolean(enabled)).map(([name]) => name),
+      screenshots: Array.isArray(data.screenshots) ? data.screenshots.slice(0,12).map(v => image(v.path_full || v.path_thumbnail)).filter(Boolean) : [],
+      store_url: "https://store.steampowered.com/app/" + id + "/",
+      controller_support: cleanString(data.controller_support, 40)
+    };
+    if (!game.title) return json({ error: "Steam 游戏资料缺少名称" }, 502);
+    const response = json(game, 200, { "cache-control": "public, max-age=1800, stale-while-revalidate=3600" });
+    ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
+    return response;
+  } catch (error) {
+    console.warn("Steam app details failed:", error?.message || error);
+    return json({ error: "暂时无法读取 Steam 游戏资料，请稍后重试" }, 502);
   }
 }
 
@@ -2427,6 +2512,7 @@ export default {
         }
       }
       if (url.pathname === "/api/steam/search" && request.method === "GET") return steamStoreSearch(request, env, ctx);
+      if (url.pathname === "/api/steam/app" && request.method === "GET") return steamAppDetails(request, ctx);
       if (url.pathname === "/api/steam/page") return sourceSiteProxy(request, env, "steam", true);
       if (url.pathname.startsWith("/api/source-proxy/") && ["GET","HEAD","POST"].includes(request.method)) return sourceSiteProxy(request, env, decodeURIComponent(url.pathname.split("/").pop()), false);
       if (url.pathname === "/api/steam/image" && request.method === "GET") return steamImageProxy(request, ctx);
