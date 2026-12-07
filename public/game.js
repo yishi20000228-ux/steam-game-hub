@@ -2,8 +2,8 @@
   const root = document.getElementById("detail");
   const slug = new URLSearchParams(location.search).get("slug");
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  const typeNames = { pc: "PC 游戏", mobile: "手机游戏", online: "在线游玩", retro: "怀旧游戏" };
-  const inlinePlaySourceSlugs = new Set(["80joy", "cartoongames", "fruit-ninja-web", "slither", "slowroads", "play-cs", "board-games", "douyin-mini", "yikm"]);
+  const typeNames = { pc: "PC 游戏", mobile: "手机游戏" };
+  const inlinePlaySourceSlugs = new Set();
   const hostOf = (value) => { try { return new URL(value).hostname.replace(/^www\./i, ""); } catch { return "资源站"; } };
   const mark = (name) => esc(String(name || "G").trim().slice(0, 2).toUpperCase());
   const fileFormat = (download) => {
@@ -169,7 +169,7 @@
         </section>
 
         <nav class="detail-section-nav" aria-label="详情页导航">
-          <a href="#overview">游戏介绍</a><a href="#instructions">操作说明</a><a href="#routes">下载 / 游玩路线</a><a href="#sources">收录来源</a>
+          <a href="#overview">游戏介绍</a><a href="#instructions">操作说明</a><a href="#routes">下载路线</a><a href="#sources">收录来源</a>
         </nav>
 
         <div class="detail-content-grid">
@@ -194,11 +194,7 @@
               <p class="route-panel-intro">优先使用本站授权下载；其他资源站详情页会在本站内嵌打开。源站禁止嵌入时可使用备用入口。</p>
               <div class="route-card-list">${downloadContent || empty("暂未采集到可用的 PC / 手机游戏下载页面。")}</div>
             </section>
-            <section class="detail-route-panel">
-              <div class="detail-section-heading"><div><span>PLAY ONLINE</span><h2>在线游玩</h2></div><b>${playSources.length + externalPlaySources.length || (game.play_url ? 1 : 0)}</b></div>
-              <p class="route-panel-intro">支持本站内嵌游玩；如果源站不允许嵌入，也可以直接打开该游戏的原站本体页面。不会把资源站首页冒充游戏入口。</p>
-              <div class="route-card-list">${playContent || fallbackPlayContent}</div>
-            </section>
+
           </aside>
         </div>
 
