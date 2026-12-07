@@ -328,14 +328,15 @@ async function imageProxy(id, env, ctx) {
 
 async function downloadProxy(request, id, env) {
   const row = await env.DB.prepare(`
-    SELECT d.*, s.download_hosts_json, s.request_referer, s.homepage
+    SELECT d.*, s.slug AS source_slug, s.feed_hosts_json, s.download_hosts_json, s.request_referer, s.homepage
     FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug
     WHERE d.id=? AND d.status='active' AND d.is_authorized=1
   `).bind(id).first();
   if (!row) return json({ error: "下载资源不存在或未标记为已授权" }, 404);
   const target = safeHttpsUrl(row.upstream_url);
-  const hosts = parseJsonArray(row.download_hosts_json);
+  const hosts = getSourceDownloadHosts(row.source_slug, parseJsonArray(row.feed_hosts_json), parseJsonArray(row.download_hosts_json));
   if (!target || !hostAllowed(target, hosts)) return json({ error: "下载源不在授权主机白名单中" }, 403);
+  if (isKnownCloudShareUrl(row.source_slug, target.href)) return Response.redirect(target.href, 302);
 
   const headers = new Headers({ "Accept": "*/*" });
   const range = request.headers.get("Range");
