@@ -75,7 +75,7 @@ test("detail page never displays a BYRUTOR source-page link", () => {
   assert.match(gamePage, /查看简介原文/);
   assert.match(gamePage, /查看操作说明原文/);
   assert.match(gamePage, /暂未找到可验证的授权下载入口/);
-  assert.doesNotMatch(gamePage, /\\/api\\/download\\//);
+  assert.equal(gamePage.includes("/api/download/"), false);
 });
 
 test("translation coverage endpoint reports field-level coverage", () => {
