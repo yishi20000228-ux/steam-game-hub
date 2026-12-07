@@ -11,7 +11,8 @@ import {
   sourceAllowsDownloadLinks,
   getSourceDownloadHosts,
   isKnownCloudShareUrl,
-  normalizeDownloadTarget
+  normalizeDownloadTarget,
+  downloadPageTitleMatchesGame
 } from "../src/source-adapters.js";
 
 test("BYRUTOR is the only resource-site adapter", () => {
@@ -65,4 +66,11 @@ test("BYRUTOR only treats concrete detail permalinks as importable", () => {
   assert.equal(isLikelyDetailUrl("byrut", "https://byrutgame.org/category/action/"), false);
   assert.equal(isLikelyDetailUrl("byrut", "https://byrutgame.org/sample-game.html"), true);
   assert.equal(isLikelyDetailUrl("byrut", "https://byrutgame.org/images/cover.jpg"), false);
+});
+
+test("download extraction requires a matching BYRUTOR game detail title", () => {
+  assert.equal(downloadPageTitleMatchesGame("Elden Ring — Скачать игру торрент", "Elden Ring"), true);
+  assert.equal(downloadPageTitleMatchesGame("Скачать Elden Ring последняя версия", "Elden Ring"), true);
+  assert.equal(downloadPageTitleMatchesGame("Another Game скачать торрент", "Elden Ring"), false);
+  assert.equal(downloadPageTitleMatchesGame("Game", "Game"), false);
 });

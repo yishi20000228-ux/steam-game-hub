@@ -1,4 +1,4 @@
-import { buildSourceCatalogUrls, buildSourceSitemapUrls, getSourceAdapterSelectors, isCatalogListingUrl, isLikelyDetailUrl, sourceAllowsDownloadLinks, getSourceDownloadHosts, isKnownCloudShareUrl, normalizeDownloadTarget } from "./source-adapters.js";
+import { buildSourceCatalogUrls, buildSourceSitemapUrls, getSourceAdapterSelectors, isCatalogListingUrl, isLikelyDetailUrl, sourceAllowsDownloadLinks, getSourceDownloadHosts, isKnownCloudShareUrl, downloadPageTitleMatchesGame, normalizeDownloadTarget } from "./source-adapters.js";
 import { containsCyrillic, needsSimplifiedChinese, parseGameTranslations, localizeGameRow } from "./localization.js";
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
@@ -1933,6 +1933,41 @@ async function parseHtmlDownloads(response, base, source) {
   return found.filter((item) => !seen.has(item.url) && seen.add(item.url)).slice(0, 5);
 }
 
+async function enrichCatalogItemsWithDownloads(items, source, limit = 8) {
+  if (!sourceAllowsDownloadLinks(source.slug, source.download_links_authorized)) return { checked: 0, matched: 0, links: 0 };
+  const hosts = parseJsonArray(source.feed_hosts_json);
+  let checked = 0;
+  let matched = 0;
+  let links = 0;
+  for (const item of items) {
+    if (checked >= limit) break;
+    if (Array.isArray(item.downloads) && item.downloads.length) continue;
+    const pageUrl = safeHttpsUrl(item.source_url || "", true);
+    if (!pageUrl || !hostAllowed(pageUrl, hosts) || !isLikelyDetailUrl(source.slug, pageUrl.href)) continue;
+    checked++;
+    try {
+      const response = await fetchAllowlisted(pageUrl.href, hosts, { Accept: "text/html,application/xhtml+xml" });
+      if (!response.ok || !/html/i.test(response.headers.get("content-type") || "text/html")) continue;
+      const length = Number(response.headers.get("content-length") || 0);
+      if (length > 2_000_000) continue;
+      const body = await response.text();
+      if (!body || body.length > 2_000_000 || !/<(?:html|head|body)\b/i.test(body)) continue;
+      const detail = new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } });
+      const metadata = await parseHtmlMetadata(detail.clone(), pageUrl.href);
+      if (!downloadPageTitleMatchesGame(metadata.title, item.title)) continue;
+      matched++;
+      const downloads = await parseHtmlDownloads(detail.clone(), pageUrl.href, source);
+      if (downloads.length) {
+        item.downloads = downloads;
+        links += downloads.length;
+      }
+    } catch (error) {
+      console.warn("BYRUTOR detail download extraction failed:", pageUrl.href, cleanString(error?.message || error, 180));
+    }
+  }
+  return { checked, matched, links };
+}
+
 async function findNextCatalogPage(body, source, currentUrl) {
   let current = null;
   let nextUrl = "";
@@ -2734,6 +2769,8 @@ async function collectFeeds(env, onlySourceSlug = null) {
         const sitemapBatch = await collectSitemapBatch(env, source);
         items.push(...sitemapBatch.items);
         sourceResults.push({ slug: source.slug, sitemap_discovered: sitemapBatch.discovered, sitemap_next_index: sitemapBatch.nextIndex });
+        const downloadEnrichment = await enrichCatalogItemsWithDownloads(items, source, 8);
+        sourceResults.push({ slug: source.slug, download_pages_checked: downloadEnrichment.checked, download_pages_matched: downloadEnrichment.matched, download_links_found: downloadEnrichment.links });
       }
       const seenItemUrls = new Set();
       const sourceImportLimit = source.slug === "xkkgame" ? 360 : 100;

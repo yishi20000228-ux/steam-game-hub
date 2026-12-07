@@ -113,6 +113,16 @@ export function isLikelyDetailUrl(sourceSlug, value, { fromCard = false } = {}) 
   return false;
 }
 
+export function downloadPageTitleMatchesGame(pageTitle, gameTitle) {
+  const normalize = (value) => String(value || "").normalize("NFKC").toLowerCase()
+    .replace(/\.(?:zip|7z|rar|torrent)$/i, "")
+    .replace(/[\s\p{P}\p{S}_\-:：'"“”‘’（）()[\]【】]+/gu, "");
+  const page = normalize(pageTitle);
+  const game = normalize(gameTitle);
+  if (page.length < 5 || game.length < 5) return false;
+  return page === game || page.includes(game) || game.includes(page);
+}
+
 export function sourceIsMetadataOnly(sourceSlug) {
   return Boolean(getSourceAdapter(sourceSlug)?.metadataOnly);
 }
