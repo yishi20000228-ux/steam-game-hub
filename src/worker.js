@@ -174,8 +174,7 @@ async function searchGames(request, env, ctx) {
   const stmt = env.DB.prepare(`
     SELECT g.id, g.slug, g.title, g.title_en, substr(g.description, 1, 240) AS description, g.localized_json, g.cover_url, g.category,
       g.play_url, g.embed_allowed, g.updated_at,
-      (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags,
-
+      (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags
     FROM games g WHERE ${whereSql}
     ORDER BY g.updated_at DESC, g.id DESC LIMIT ? OFFSET ?
   `).bind(...binds, limit, offset);
@@ -2734,10 +2733,10 @@ export default {
           await ensureCatalogSeed(request, env);
           const check = await env.DB.prepare("SELECT COUNT(*) AS total FROM games WHERE status='published'").first();
           const sources = await env.DB.prepare("SELECT COUNT(*) AS total FROM sources").first();
-          return json({ ok: true, database: true, schema: true, games: Number(check?.total || 0), sources: Number(sources?.total || 0), version: "3.0.0" });
+          return json({ ok: true, database: true, schema: true, games: Number(check?.total || 0), sources: Number(sources?.total || 0), version: "3.0.1" });
         } catch (error) {
           console.error("Health/schema initialization failed:", error?.stack || error);
-          return json({ ok: false, database: true, schema: false, error: cleanString(error?.message || String(error), 500), version: "3.0.0" }, 500);
+          return json({ ok: false, database: true, schema: false, error: cleanString(error?.message || String(error), 500), version: "3.0.1" }, 500);
         }
       }
       if (url.pathname === "/api/steam/search" && request.method === "GET") return steamStoreSearch(request, env, ctx);
