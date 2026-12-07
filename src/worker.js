@@ -85,7 +85,8 @@ function inferGamePlatforms(item = {}, sourceSlug = "", catalogUrl = "") {
   const directAndroidFile = /\.(?:apk|xapk|apkm|apks|obb)(?:$|[?#\s])/i.test(urls.join(" "));
   const archiveHasAndroidPayload = /\.(?:zip|7z|rar)(?:$|[?#])/i.test(urls.join(" ")) &&
     /(?:\.apk(?:\b|$)|androidmanifest\.xml|lib\/(?:armeabi|arm64|x86)|\bobb\b|\bapks?\b)/i.test(fileText);
-  const mobileSignal = directAndroidFile || archiveHasAndroidPayload ||
+  const mobileCategoryUrl = slug === "xkkgame" && /\/(?:category\/)?(?:mobile-games?|android-games?|mobile|android)(?:\/|\?|$)/i.test(urls.join(" "));
+  const mobileSignal = directAndroidFile || archiveHasAndroidPayload || mobileCategoryUrl ||
     cleanString(item.source_kind, 20).toLowerCase() === "mobile" ||
     /application\/vnd\.android\.package-archive/i.test(fileText) ||
     Boolean(item.android_package) ||
@@ -192,8 +193,8 @@ async function searchGames(request, env, ctx) {
   const items = (result.results || []).map((row) => ({
     ...row,
     cover: row.cover_url ? `/api/image/${row.id}` : null,
-    tags: row.tags ? row.tags.split("|").filter(Boolean) : [],
-    platforms: row.platforms ? row.platforms.split("|").filter(Boolean) : [],
+    tags: row.tags ? row.tags.split("|").filter(value => value && !(row.game_type !== "mobile" && ["手机游戏","手机","安卓游戏","手游"].includes(value))) : [],
+    platforms: row.platforms ? row.platforms.split("|").filter(value => value && !(row.game_type !== "mobile" && value === "mobile")) : [],
     sources: row.source_names ? row.source_names.split(",").filter(Boolean) : [],
     source_links: row.source_links ? row.source_links.split("|||").map((entry) => { const i = entry.indexOf("::"); return i > 0 ? { name: entry.slice(0, i), url: entry.slice(i + 2) } : null; }).filter(Boolean) : [],
     first_download_id: row.first_download_id || null,
@@ -238,7 +239,7 @@ async function getGame(slug, env, ctx, request) {
   `).bind(slug).first();
   if (!row) return json({ error: "游戏不存在" }, 404);
   const [platformRows, sourceRows, downloadRows] = await Promise.all([
-    env.DB.prepare("SELECT platform FROM game_platforms WHERE game_id=?").bind(row.id).all(),
+    env.DB.prepare("SELECT gp.platform FROM game_platforms gp WHERE gp.game_id=? AND NOT (gp.platform='mobile' AND EXISTS (SELECT 1 FROM game_sources pgs JOIN sources ps ON ps.slug=pgs.source_slug WHERE pgs.game_id=gp.game_id AND ps.kind='pc'))").bind(row.id).all(),
     env.DB.prepare(`SELECT s.name, s.slug, s.kind, s.homepage, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1 ORDER BY s.name`).bind(row.id).all(),
     env.DB.prepare(`SELECT d.id, d.file_name, d.mime_type, d.size_bytes, d.version, d.platform, d.architecture, d.sha256, d.package_name, s.name AS source_name FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all()
   ]);
@@ -251,7 +252,7 @@ async function getGame(slug, env, ctx, request) {
     platforms,
     description: row.description || "",
     cover: row.cover_url ? `/api/image/${row.id}` : null,
-    tags: row.tags ? row.tags.split("|").filter(Boolean) : [],
+    tags: row.tags ? row.tags.split("|").filter(value => value && !(platforms.includes("mobile") === false && ["手机游戏","手机","安卓游戏","手游"].includes(value))) : [],
     sources: sourceRows.results || [],
     downloads: downloadRows.results || []
   }, 200, { "cache-control": "public, max-age=120, stale-while-revalidate=300" });
