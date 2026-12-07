@@ -81,7 +81,7 @@ test("authorized providers are recognized as cloud share pages, not direct files
 
 test("BYRUTOR cannot inherit file or cloud hosts from the general allowlist", () => {
   const hosts = getSourceDownloadHosts("byrut", ["byrutgame.org"], ["files.example"]);
-  assert.deepEqual(hosts, ["files.example"]);
+  assert.deepEqual(hosts, []);
   assert.equal(isKnownCloudShareUrl("byrut", "https://pan.baidu.com/s/abc123"), false);
 });
 
