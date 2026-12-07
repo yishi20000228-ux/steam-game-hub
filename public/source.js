@@ -14,12 +14,15 @@
     const cover = game.cover
       ? `<img loading="lazy" decoding="async" src="${esc(game.cover)}" alt="${esc(game.title)}" onerror="this.remove();this.parentElement.querySelector('.cover-fallback').hidden=false">`
       : "";
+    const fallback = cover
+      ? coverFallback(game).replace('class="cover-fallback', 'hidden class="cover-fallback')
+      : coverFallback(game);
     const tags = (game.tags || []).map(tag => `<a class="game-tag" href="/?tag=${encodeURIComponent(tag)}">${esc(tag)}</a>`).join("");
     const download = game.first_download_id
       ? `<a class="action-btn primary" href="/api/download/${Number(game.first_download_id)}">本站下载 ↓</a>`
       : `<a class="action-btn primary" href="/game.html?slug=${encodeURIComponent(game.slug)}">查看下载路线</a>`;
     return `<article class="game-card">
-      <div class="cover-wrap">${cover}${coverFallback(game).replace('class="cover-fallback','class="cover-fallback') }<span class="type-label">${kindLabel(game.game_type)}</span></div>
+      <div class="cover-wrap">${cover}${fallback}<span class="type-label">${kindLabel(game.game_type)}</span></div>
       <div class="game-info">
         <div class="title-row"><h3>${esc(game.title)}</h3></div>
         ${game.title_en ? `<div class="game-en">${esc(game.title_en)}</div>` : ""}
