@@ -38,10 +38,7 @@
         "catalog_urls": [
           "https://www.xkkgame.com/category/pcgames",
           "https://www.xkkgame.com/category/mobile-games",
-          "https://www.xkkgame.com/category/galgame",
-          "https://www.xkkgame.com/category/mods",
-          "https://www.xkkgame.com/category/dlc",
-          "https://www.xkkgame.com/category/trainers-saves"
+          "https://www.xkkgame.com/category/galgame"
         ]
       },
       "download_links_authorized": false
@@ -61,7 +58,11 @@
         "gamebzk.com"
       ],
       "download_hosts": [],
-      "html_selectors": {},
+      "html_selectors": {
+        "catalog_urls": [
+          "https://gamebzk.com/"
+        ]
+      },
       "download_links_authorized": false
     },
     {
