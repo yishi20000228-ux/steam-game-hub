@@ -71,5 +71,8 @@ jobs:
           test -f .edgeone/cloud-functions/api-node/index.mjs
           test -f .edgeone/cloud-functions/api-node/config.json
           node --check .edgeone/cloud-functions/api-node/index.mjs
-      - name: Validate source configuration
-        run: node -e "JSON.parse(require('fs').readFileSync('public/source-config.json', 'utf8'))"
+      - name: Validate source configuration and resource manifest schema
+        run: |
+          node -e "JSON.parse(require('fs').readFileSync('public/source-config.json', 'utf8')); JSON.parse(require('fs').readFileSync('public/import-template.json', 'utf8'))"
+          node -e "const fs=require('fs'); const s=fs.readFileSync('public/schema.sql','utf8'); for (const c of ['version TEXT','platform TEXT','architecture TEXT','sha256 TEXT']) if (!s.includes(c)) throw new Error('Missing downloads column: '+c)"
+          grep -q 'resource-manifest-v1' src/worker.js
