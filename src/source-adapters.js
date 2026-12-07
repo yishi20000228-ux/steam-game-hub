@@ -22,7 +22,8 @@ const ADAPTERS = Object.freeze({
       image: "img[data-src], img[data-original], img[data-lazy-src], img[data-echo], img[src]",
       description: ".excerpt, .summary, .description, .desc, .intro"
     },
-    pageSize: 20
+    pageSize: 20,
+    downloadLinksAuthorized: true
   },
   gamebzk: {
     name: "GameBZK",
@@ -40,7 +41,8 @@ const ADAPTERS = Object.freeze({
       image: "img[data-src], img[data-original], img[data-lazy-src], img[data-echo], img[src]",
       description: ".excerpt, .summary, .description, .desc, .intro"
     },
-    pageSize: 20
+    pageSize: 20,
+    downloadLinksAuthorized: true
   },
   byrut: {
     name: "BYRUTOR",
@@ -154,4 +156,54 @@ export function isLikelyDetailUrl(sourceSlug, value, { fromCard = false } = {}) 
 
 export function sourceIsMetadataOnly(sourceSlug) {
   return Boolean(getSourceAdapter(sourceSlug)?.metadataOnly);
+}
+
+const COMMON_CLOUD_HOSTS = Object.freeze([
+  "pan.baidu.com",
+  "pan.quark.cn",
+  "www.alipan.com",
+  "www.aliyundrive.com",
+  "www.123pan.com",
+  "123pan.com",
+  "cloud.189.cn",
+  "share.weiyun.com",
+  "pan.xunlei.com",
+  "cowtransfer.com",
+  "lanzou.com",
+  "lanzoui.com",
+  "lanzoux.com",
+  "lanzouw.com",
+  "lanzouj.com",
+  "lanzoub.com",
+  "lanzouy.com"
+]);
+
+export function sourceAllowsDownloadLinks(sourceSlug, configuredAllowed = false) {
+  const adapter = getSourceAdapter(sourceSlug);
+  if (!adapter || adapter.metadataOnly) return false;
+  return Boolean(configuredAllowed || adapter.downloadLinksAuthorized);
+}
+
+export function getSourceDownloadHosts(sourceSlug, feedHosts = [], configuredHosts = []) {
+  const adapter = getSourceAdapter(sourceSlug);
+  if (!adapter || adapter.metadataOnly || !adapter.downloadLinksAuthorized) {
+    return [...new Set((configuredHosts || []).map((value) => String(value).toLowerCase().trim()).filter(Boolean))];
+  }
+  return [...new Set([
+    ...(configuredHosts || []),
+    ...(feedHosts || []),
+    ...COMMON_CLOUD_HOSTS
+  ].map((value) => String(value).toLowerCase().trim()).filter(Boolean))];
+}
+
+export function isKnownCloudShareUrl(sourceSlug, value) {
+  if (!sourceAllowsDownloadLinks(sourceSlug, false)) return false;
+  let url;
+  try { url = new URL(value); } catch { return false; }
+  if (url.protocol !== "https:") return false;
+  const host = url.hostname.toLowerCase();
+  const known = COMMON_CLOUD_HOSTS.some((allowed) => host === allowed || host.endsWith("." + allowed));
+  if (!known || url.pathname === "/") return false;
+  if (/^(?:lanzou|lanzoui|lanzoux|lanzouw|lanzouj|lanzoub|lanzouy)\.com$/i.test(host)) return true;
+  return /^\/(?:s|t|share|file|i|u)(?:\/|$)/i.test(url.pathname);
 }
