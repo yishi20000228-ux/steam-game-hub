@@ -18,6 +18,8 @@ jobs:
           node-version: 22
       - name: Test source-specific adapters
         run: node --test tests/source-adapters.test.js
+      - name: Test game search SQL construction
+        run: node --test tests/search-query.test.js
       - name: Check Worker syntax
         run: node --check src/worker.js
       - name: Check frontend scripts
