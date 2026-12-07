@@ -1919,8 +1919,12 @@ async function parseHtmlMetadata(response, base) {
 }
 
 async function parseHtmlDownloads(response, base, source) {
-  const hosts = parseJsonArray(source.download_hosts_json);
-  if (!hosts.length || sourceIsMetadataOnly(source.slug) || !source.download_links_authorized) return [];
+  const hosts = getSourceDownloadHosts(
+    source.slug,
+    parseJsonArray(source.feed_hosts_json),
+    parseJsonArray(source.download_hosts_json)
+  );
+  if (!hosts.length || !sourceAllowsDownloadLinks(source.slug, source.download_links_authorized)) return [];
   const found = [];
   let current = null;
   const rewriter = new HTMLRewriter().on("a[href]", {
@@ -1943,8 +1947,9 @@ async function parseHtmlDownloads(response, base, source) {
           const path = url.pathname.toLowerCase();
           const isFile = /\.(zip|7z|rar|001|exe|msi|iso|apk|xapk|apkm|apks|obb|dmg|pkg|torrent|tar|gz|bz2|xz|pdf)(?:$|\.)/i.test(path);
           const isDownloadRoute = /download|attachment|\bfile\b/i.test(path) && /下载|download|网盘|安装包|文件/i.test(current.label);
-          if (isFile || isDownloadRoute) {
-            let filename = current.file_name || path.split("/").filter(Boolean).pop() || "download.bin";
+          const isCloudShare = isKnownCloudShareUrl(source.slug, url.href);
+          if (isFile || isDownloadRoute || isCloudShare) {
+            let filename = current.file_name || (isCloudShare ? "网盘分享链接" : (path.split("/").filter(Boolean).pop() || "download.bin"));
             try { filename = decodeURIComponent(filename); } catch {}
             const rawSize = String(current.size_bytes || "").replace(/,/g, "").trim();
             const directSize = Number(rawSize);
@@ -1957,7 +1962,7 @@ async function parseHtmlDownloads(response, base, source) {
             found.push({
               url: url.href,
               file_name: safeFilename(filename),
-              mime_type: "application/octet-stream",
+              mime_type: isCloudShare ? "text/html" : "application/octet-stream",
               size_bytes: Number.isFinite(parsedSize) && parsedSize > 0 ? Math.round(parsedSize) : null,
               version: current.version,
               platform: current.platform,
