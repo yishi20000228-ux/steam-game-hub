@@ -1648,11 +1648,28 @@ async function parseHtmlCatalog(response, source, baseOverride) {
             const url = safeHttpsUrl(current.source_url, true);
             const path = url ? url.pathname : "/";
             const ignored = /^(登录|注册|首页|更多|下一页|上一页|下载|播放|搜索)$/i.test(title);
-            const isCatalogListing = /\/(?:category|tag|author|search|page|feed)(?:\/|$)/i.test(path) ||
+            const commonListing = /\/(?:category|categories|tag|tags|author|search|page|feed|wp-json|wp-admin)(?:\/|$)/i.test(path) ||
               /[?&](?:s|cat|category|paged|page)=/i.test(url.search);
+            const knownByrutCatalog = source.slug === "byrut" &&
+              /^\/(?:adventure|shooter|fantasy|2d-games|early-access|rus-lang|games-with-a-gamepad|view-from-above|postroenie-kolody|boj|side-view)\/?$/i.test(path);
+            const isCatalogListing = commonListing || knownByrutCatalog;
             const isVerifiedPlayCsDetail = source.slug === "play-cs" &&
               /^\/download\/en\/(?:cs-1-6|zombie-mod|half-life)\/?$/i.test(path);
-            const isLikelyDetail = /(?:^|\/)(?:game|games|detail|item|play|show|article|post|content)(?:[\/_-]|$)|\/20\d{2}\/\d{1,2}\/|\/\d{3,}(?:\/|\.|$)|[?&](?:p|id|gid|game_id|post_id)=/i.test(path + url.search);
+            const datedWordPressPost = /^\/20\d{2}\/\d{1,2}\/[^/]+\/?$/i.test(path);
+            const archivePost = /^\/archives\/\d{3,}\/??$/i.test(path);
+            const queryPost = /[?&](?:p|id|gid|game_id|post_id)=\d+/i.test(url.search);
+            const namedDetailPath = /(?:^|\/)(?:game|games|detail|item|play|show|article|post|content|download)(?:[\/_-]|$)|\/\d{3,}(?:\/|\.|$)/i.test(path);
+            // Site-specific acceptance: XKKGame and GameBZK commonly use CMS permalinks;
+            // BYRUTOR catalog links are only trusted when the path looks like a detail URL,
+            // while its broad taxonomy pages are explicitly excluded above.
+            const siteDetail = source.slug === "xkkgame"
+              ? (datedWordPressPost || archivePost || queryPost || namedDetailPath)
+              : source.slug === "gamebzk"
+                ? (datedWordPressPost || archivePost || queryPost || namedDetailPath)
+                : source.slug === "byrut"
+                  ? (archivePost || queryPost || namedDetailPath || (path.split("/").filter(Boolean).length === 1 && !knownByrutCatalog))
+                  : false;
+            const isLikelyDetail = siteDetail || datedWordPressPost || archivePost || queryPost || namedDetailPath;
             if (title.length >= 2 && title.length <= 180 && !ignored && !isCatalogListing && url &&
                 hostAllowed(url, hosts) && path !== "/" &&
                 (current.cover_url || isVerifiedPlayCsDetail || isLikelyDetail)) {
