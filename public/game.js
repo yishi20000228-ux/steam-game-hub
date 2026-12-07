@@ -77,7 +77,14 @@
     })
     .then((game) => {
       const sources = Array.isArray(game.sources) ? game.sources : [];
-      const downloadSources = sources;
+      const isCatalogUrl = (value) => {
+        try {
+          const parsed = new URL(value);
+          return /\\/(?:category|tag|author|search|page|feed)(?:\\/|$)/i.test(parsed.pathname) ||
+            /[?&](?:s|cat|category|paged|page)=/i.test(parsed.search);
+        } catch { return true; }
+      };
+      const downloadSources = sources.filter(source => source.source_url && !isCatalogUrl(source.source_url));
       const authorized = Array.isArray(game.downloads) ? game.downloads : [];
       const routesCount = sources.length + authorized.length;
       const fallbackCover = generatedCover(game);
@@ -94,15 +101,7 @@
         ...platformLabels,
         `${routesCount} 条来源路线`
       ].filter(Boolean);
-      const isCatalogUrl = (value) => {
-        try {
-          const parsed = new URL(value);
-          return /\/(?:category|tag|author|search|page|feed)(?:\/|$)/i.test(parsed.pathname) ||
-            /[?&](?:s|cat|category|paged|page)=/i.test(parsed.search);
-        } catch { return true; }
-      };
-      const detailSources = sources.filter(source => source.source_url && !isCatalogUrl(source.source_url));
-      const primarySource = authorized.length ? null : (detailSources[0] || null);
+      const primarySource = authorized.length ? null : (downloadSources[0] || null);
       const heroAction = primarySource
         ? `<a class="detail-hero-cta" href="${esc(primarySource.source_url)}" target="_blank" rel="noopener noreferrer">打开该游戏详情页 ↗</a>`
         : (authorized[0]
