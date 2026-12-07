@@ -29,9 +29,12 @@ export function localizeGameRow(row, rawTags = []) {
   const instructions = String(row?.instructions || "");
   const translatedDescription = String(translations.description || "");
   const translatedInstructions = String(translations.instructions || "");
-  const pending = [
+  const pendingFields = [
     ["title", title], ["description", description], ["instructions", instructions], ["category", row?.category || ""]
   ].some(([key, value]) => needsSimplifiedChinese(value) && !translations[key]);
+  const pendingTags = rawTags.some((tag, index) =>
+    needsSimplifiedChinese(tag) && (!Array.isArray(translations.tags) || !translations.tags[index] || translations.tags[index] === tag));
+  const pending = pendingFields || pendingTags;
   const result = {
     ...row,
     title: translations.title || title,
