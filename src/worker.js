@@ -2315,9 +2315,10 @@ async function enrichSteamGridArtwork(game, env) {
 
 
 const TRANSLATION_ENDPOINTS = [
+  "https://translate.fedilab.app/translate",
+  "https://translate.cutie.dating/translate",
   "https://translate.argosopentech.com/translate",
-  "https://libretranslate.de/translate",
-  "https://translate.fedilab.app/translate"
+  "https://libretranslate.de/translate"
 ];
 
 async function translateRussianToChinese(value) {
