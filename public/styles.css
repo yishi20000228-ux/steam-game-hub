@@ -475,3 +475,14 @@ button,a,select,input{ -webkit-tap-highlight-color:transparent }
 .detail-content-grid-single .detail-main-column{max-width:100%}
 .detail-hero-bottom,.detail-hero-cta,.detail-route-column{display:none!important}
 .generated-cover-meta{display:none!important}
+
+
+/* Translation provenance and safe source-page entry. */
+.detail-original-text{margin-top:14px;padding:12px 14px;border:1px solid #dbe3ef;border-radius:12px;background:#f8fafc;color:#334155}
+.detail-original-text summary{cursor:pointer;font-weight:600;font-size:13px}
+.detail-original-text p{margin:10px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75}
+.detail-translation-pending{margin:0 0 12px;color:#8a5a16;font-size:13px}
+.detail-source-panel{margin-top:18px}
+.detail-source-entry{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:10px 16px;border-radius:10px;background:#253b5b;color:#fff;text-decoration:none;font-weight:600}
+.detail-source-warning,.detail-download-empty{margin:12px 0 0;font-size:13px;line-height:1.7;color:#64748b}
+@media(max-width:760px){.detail-original-text{padding:10px 12px}.detail-source-entry{width:100%;min-height:44px}}
