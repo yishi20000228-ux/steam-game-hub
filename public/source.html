@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <meta name="description" content="按资源站独立搜索游戏，查看完整介绍与站内下载路线。">
+  <title>资源站搜索 · STEAM GAME HUB</title>
+  <link rel="stylesheet" href="/styles.css?v=20261207-3">
+</head>
+<body class="detail-body">
+  <header class="detail-topbar">
+    <a class="detail-brand" href="/" aria-label="STEAM GAME HUB 首页"><span class="brand-mark">SG</span><span>STEAM GAME HUB</span></a>
+    <nav><a href="/">游戏库</a><a href="/steam.html">Steam 商店</a></nav>
+  </header>
+  <main class="main-content">
+    <section class="results-head">
+      <div>
+        <div class="section-kicker">DEDICATED SOURCE CATALOG</div>
+        <h2 id="source-title">资源站搜索</h2>
+        <p id="source-description">按单一资源站检索已收录游戏。</p>
+      </div>
+      <div class="result-count" id="source-count">0 款游戏</div>
+    </section>
+    <nav class="source-page-switcher" id="source-switcher" aria-label="切换资源站"></nav>
+    <div class="source-page-intro">
+      <div><strong id="source-name">正在读取资源站…</strong><div class="source-page-domain" id="source-domain"></div></div>
+      <span class="source-page-note">只显示本站已经采集并建立索引的条目</span>
+    </div>
+    <form class="search-bar source-page-search" id="source-search-form">
+      <span class="search-symbol" aria-hidden="true">⌕</span>
+      <input id="source-search-input" type="search" placeholder="搜索当前资源站的游戏名称、标签或简介" autocomplete="off">
+      <button class="search-submit" type="submit">搜索</button>
+    </form>
+    <div class="source-page-intro">
+      <label for="source-type">游戏类型</label>
+      <select id="source-type" aria-label="游戏类型">
+        <option value="">全部类型</option>
+        <option value="pc">PC 游戏</option>
+        <option value="mobile">手机游戏</option>
+      </select>
+      <span class="source-page-note" id="source-status">正在连接资源站索引…</span>
+    </div>
+    <section class="game-grid" id="source-game-grid" aria-live="polite">
+      <div class="state-card">正在加载收录目录…</div>
+    </section>
+    <div class="pagination" id="source-pagination" hidden>
+      <button id="source-prev" type="button">上一页</button>
+      <span id="source-page-label">第 1 页</span>
+      <button id="source-next" type="button">下一页</button>
+    </div>
+    <p class="source-page-note">游戏下载由本站授权文件代理提供；未授权或托管在未配置主机上的文件不会伪装成本站直链。此页面不会自动跳转到资源站。</p>
+  </main>
+  <script src="/source.js?v=20261207-1" defer></script>
+</body>
+</html>
