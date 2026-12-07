@@ -1103,7 +1103,7 @@ const STARTER_GAMES = [
 ];
 
 // Bump this only when source-config.json or STARTER_GAMES seed data must be re-applied.
-const CATALOG_SEED_VERSION = "2026-12-06-arcadia-inline-games-v1";
+const CATALOG_SEED_VERSION = "2026-12-07-alicehub-resource-index-v2";
 let catalogInitialization = null;
 async function ensureCatalogSeed(request, env) {
   if (catalogInitialization) return catalogInitialization;
