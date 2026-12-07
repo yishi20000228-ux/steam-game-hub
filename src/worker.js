@@ -2391,6 +2391,67 @@ async function enrichMissingGameMetadata(env, limit = 2) {
   return {processed};
 }
 
+function extractJsonNextPageUrl(body, headers, currentUrl) {
+  const linkHeader = headers?.get?.("link") || "";
+  const headerNext = linkHeader.match(/<([^>]+)>\\s*;\\s*rel=["']?next["']?/i)?.[1];
+  if (headerNext) {
+    const candidate = absoluteUrl(headerNext, currentUrl);
+    if (candidate && candidate !== currentUrl) return candidate;
+  }
+  let payload;
+  try { payload = JSON.parse(body); } catch { return ""; }
+  const queue = [{ value: payload, depth: 0 }];
+  const visited = new Set();
+  const objects = [];
+  while (queue.length && objects.length < 100) {
+    const item = queue.shift();
+    const value = item.value;
+    if (!value || typeof value !== "object" || visited.has(value) || item.depth > 6) continue;
+    visited.add(value);
+    if (!Array.isArray(value)) objects.push(value);
+    for (const child of Object.values(value)) {
+      if (child && typeof child === "object") queue.push({ value: child, depth: item.depth + 1 });
+    }
+  }
+  const nextKeys = ["next_url", "nextUrl", "next_page_url", "nextPageUrl", "next_page_link", "nextPageLink", "next"];
+  for (const object of objects) {
+    for (const key of nextKeys) {
+      let value = object[key];
+      if (value && typeof value === "object") value = value.href || value.url || value.link || "";
+      if (typeof value !== "string" || !value.trim() || !/^(?:https?:\\/\\/|\\/|\\?)/i.test(value.trim())) continue;
+      const candidate = absoluteUrl(value.trim(), currentUrl);
+      if (candidate && candidate !== currentUrl) return candidate;
+    }
+  }
+  const numberValue = (keys) => {
+    for (const object of objects) {
+      for (const key of keys) {
+        const value = Number(object[key]);
+        if (Number.isFinite(value) && value > 0) return value;
+      }
+    }
+    return 0;
+  };
+  const totalPages = Number(headers?.get?.("x-wp-totalpages") || headers?.get?.("x-total-pages") || 0) ||
+    numberValue(["total_pages", "totalPages", "last_page", "lastPage", "pages"]);
+  const currentPageFromBody = numberValue(["current_page", "currentPage", "page_number", "pageNumber", "page"]);
+  const url = new URL(currentUrl);
+  const pageKeys = ["page", "paged", "pn", "pageNo", "pageNum", "currentPage", "current_page"];
+  const pageKey = pageKeys.find((key) => url.searchParams.has(key)) || "page";
+  const pageFromUrl = Number(url.searchParams.get(pageKey) || 1);
+  const currentPage = currentPageFromBody || (Number.isFinite(pageFromUrl) && pageFromUrl > 0 ? pageFromUrl : 1);
+  const hasMore = objects.some((object) =>
+    ["has_more", "hasMore", "has_next", "hasNext", "has_next_page", "hasNextPage"].some((key) =>
+      object[key] === true || object[key] === 1 || object[key] === "true"
+    )
+  );
+  if (hasMore || (totalPages && currentPage < totalPages)) {
+    url.searchParams.set(pageKey, String(currentPage + 1));
+    return url.href;
+  }
+  return "";
+}
+
 async function collectFeeds(env, onlySourceSlug = null) {
   if (!env.DB) return { collected: 0 };
   const sources = onlySourceSlug
@@ -2481,36 +2542,71 @@ async function collectFeeds(env, onlySourceSlug = null) {
         await env.DB.prepare(`INSERT INTO source_crawl_state(source_slug,next_page_url,updated_at) VALUES (?,?,CURRENT_TIMESTAMP)
           ON CONFLICT(source_slug) DO UPDATE SET next_page_url=excluded.next_page_url,updated_at=CURRENT_TIMESTAMP`)
           .bind(source.slug, JSON.stringify({ pages: cursors, api_pages: apiCursors, catalog_index: catalogIndex })).run();
-        for (const apiUrl of discoveredApiUrls.slice(0, source.slug === "xkkgame" ? 6 : 4)) {
+        for (const apiUrl of discoveredApiUrls.slice(0, source.slug === "xkkgame" ? 8 : 5)) {
           try {
             const apiBase = safeHttpsUrl(apiUrl);
             if (!apiBase || !hostAllowed(apiBase, feedHosts)) continue;
             const isWordPressCollection = /\/wp-json\/wp\/v2\//i.test(apiBase.pathname);
-            let pageNumber = Math.max(1, Number(apiCursors[apiUrl]) || Number(apiBase.searchParams.get("page")) || 1);
-            for (let apiPageIndex = 0; apiPageIndex < (isWordPressCollection ? 3 : 1); apiPageIndex++) {
-              // Do not advance past a full API page unless the whole page fits in this run.
+            let requestUrl = typeof apiCursors[apiUrl] === "string" && /^https:\/\//i.test(apiCursors[apiUrl])
+              ? apiCursors[apiUrl]
+              : apiBase.href;
+            let pageNumber = Math.max(1,
+              Number(apiCursors[apiUrl]) || Number(apiBase.searchParams.get("page")) || 1
+            );
+            for (let apiPageIndex = 0; apiPageIndex < 3; apiPageIndex++) {
+              if (items.length >= sourceBatchLimit) break;
               if (isWordPressCollection && sourceBatchLimit - items.length < 100) break;
-              const pageUrl = new URL(apiBase.href);
-              if (isWordPressCollection) { pageUrl.searchParams.set("per_page", "100"); pageUrl.searchParams.set("page", String(pageNumber)); pageUrl.searchParams.set("_embed", "1"); }
-              const apiResponse = await fetchAllowlisted(pageUrl.href, feedHosts, { Accept: "application/json,text/plain,*/*;q=0.8" });
-              if (!apiResponse.ok) { if (apiPageIndex === 0) console.warn("Discovered JSON API returned HTTP", apiResponse.status, source.slug, pageUrl.href); break; }
+              const pageUrl = new URL(requestUrl);
+              if (isWordPressCollection) {
+                pageUrl.searchParams.set("per_page", "100");
+                pageUrl.searchParams.set("page", String(pageNumber));
+                pageUrl.searchParams.set("_embed", "1");
+              }
+              const apiResponse = await fetchAllowlisted(pageUrl.href, feedHosts, {
+                Accept: "application/json,text/plain,*/*;q=0.8"
+              });
+              if (!apiResponse.ok) {
+                if (apiPageIndex === 0) console.warn("Discovered JSON API returned HTTP", apiResponse.status, source.slug, pageUrl.href);
+                delete apiCursors[apiUrl];
+                break;
+              }
               const apiBody = await apiResponse.text();
-              if (apiBody.length > 5_000_000) break;
+              if (apiBody.length > 5_000_000) {
+                delete apiCursors[apiUrl];
+                break;
+              }
               const apiItems = parseJsonCatalog(apiBody, source, pageUrl.href);
               if (apiItems.length) items.push(...apiItems.map((item) => ({
                 ...item, catalog_url: apiUrl, cover_source_slug: source.slug,
-                play_url: (source.kind === "online" || source.kind === "retro") ? (item.play_url || item.source_url || null) : (item.play_url || null),
+                play_url: (source.kind === "online" || source.kind === "retro")
+                  ? (item.play_url || item.source_url || null) : (item.play_url || null),
                 embed_allowed: (source.kind === "online" || source.kind === "retro") && canInlineFrameSource(source.slug)
               })));
-              if (!isWordPressCollection || apiItems.length < 90) { delete apiCursors[apiUrl]; break; }
-              const totalPages = Number(apiResponse.headers.get("x-wp-totalpages") || 0);
-              if (totalPages && pageNumber >= totalPages) { delete apiCursors[apiUrl]; break; }
-              pageNumber++; apiCursors[apiUrl] = pageNumber;
-              if (items.length >= sourceBatchLimit) break;
+              let nextApiUrl = extractJsonNextPageUrl(apiBody, apiResponse.headers, pageUrl.href);
+              if (isWordPressCollection && !nextApiUrl) {
+                const totalPages = Number(apiResponse.headers.get("x-wp-totalpages") || 0);
+                if (totalPages && pageNumber < totalPages) {
+                  const next = new URL(pageUrl.href);
+                  next.searchParams.set("page", String(pageNumber + 1));
+                  nextApiUrl = next.href;
+                }
+              }
+              const next = nextApiUrl ? safeHttpsUrl(nextApiUrl) : null;
+              if (!next || !hostAllowed(next, feedHosts) || next.href === pageUrl.href) {
+                delete apiCursors[apiUrl];
+                break;
+              }
+              requestUrl = next.href;
+              apiCursors[apiUrl] = requestUrl;
+              const nextPageNumber = Number(next.searchParams.get("page") || next.searchParams.get("paged") || next.searchParams.get("pn") || 0);
+              if (nextPageNumber) pageNumber = nextPageNumber;
+              if (apiPageIndex === 2 || items.length >= sourceBatchLimit) break;
             }
-          } catch (error) { console.warn("Discovered JSON API failed:", source.slug, apiUrl, error.message); }
+          } catch (error) {
+            console.warn("Discovered JSON API failed:", source.slug, apiUrl, error.message);
+          }
         }
-        await env.DB.prepare(`INSERT INTO source_crawl_state(source_slug,next_page_url,updated_at) VALUES (?,?,CURRENT_TIMESTAMP)
+                await env.DB.prepare(`INSERT INTO source_crawl_state(source_slug,next_page_url,updated_at) VALUES (?,?,CURRENT_TIMESTAMP)
           ON CONFLICT(source_slug) DO UPDATE SET next_page_url=excluded.next_page_url,updated_at=CURRENT_TIMESTAMP`)
           .bind(source.slug, JSON.stringify({ pages: cursors, api_pages: apiCursors, catalog_index: catalogIndex })).run();
         for (const rawJsonUrl of configuredJsonUrls) {
