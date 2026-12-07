@@ -10,7 +10,7 @@ if (parsedOrigin.protocol !== "https:" || parsedOrigin.username || parsedOrigin.
   throw new Error("WORKER_ORIGIN must be an HTTPS origin without a path, query, or credentials.");
 }
 const origin = parsedOrigin.origin.replace(/\/+$/, "");
-const expectedVersion = "3.0.4";
+const expectedVersion = "3.0.5";
 const attempts = 12;
 let lastHealth = null;
 let lastError = null;
