@@ -155,8 +155,8 @@ async function searchGames(request, env, ctx) {
   const offset = (page - 1) * limit;
   const where = ["g.status = 'published'", "g.game_type NOT IN ('online','retro')", "EXISTS (SELECT 1 FROM game_sources free_gs JOIN sources free_s ON free_s.slug=free_gs.source_slug WHERE free_gs.game_id=g.id AND free_s.slug NOT IN ('steam','vmos') AND free_s.kind NOT IN ('online','retro') AND free_s.enabled=1)"];
   const binds = [];
-  if (type === "mobile") { where.push("EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='mobile' AND (gp.source_slug='xkkgame' OR gp.source_slug IN (SELECT slug FROM sources WHERE kind='mobile' AND enabled=1)))"); }
-  else if (type === "pc") { where.push("NOT EXISTS (SELECT 1 FROM game_platforms mgp WHERE mgp.game_id=g.id AND mgp.platform='mobile' AND (mgp.source_slug='xkkgame' OR mgp.source_slug IN (SELECT slug FROM sources WHERE kind='mobile' AND enabled=1)))"); }
+  if (type === "mobile") { where.push("(g.category='手机游戏' OR EXISTS (\n  SELECT 1 FROM downloads md JOIN game_sources mgs ON mgs.id=md.game_source_id\n  WHERE mgs.game_id=g.id AND md.status='active' AND (\n    lower(md.file_name) LIKE '%.apk' OR lower(md.file_name) LIKE '%.xapk' OR\n    lower(md.file_name) LIKE '%.apkm' OR lower(md.file_name) LIKE '%.apks' OR\n    lower(md.file_name) LIKE '%.obb' OR lower(md.mime_type)='application/vnd.android.package-archive'\n  )\n))"); }
+  else if (type === "pc") { where.push("NOT (g.category='手机游戏' OR EXISTS (\n  SELECT 1 FROM downloads md JOIN game_sources mgs ON mgs.id=md.game_source_id\n  WHERE mgs.game_id=g.id AND md.status='active' AND (\n    lower(md.file_name) LIKE '%.apk' OR lower(md.file_name) LIKE '%.xapk' OR\n    lower(md.file_name) LIKE '%.apkm' OR lower(md.file_name) LIKE '%.apks' OR\n    lower(md.file_name) LIKE '%.obb' OR lower(md.mime_type)='application/vnd.android.package-archive'\n  )\n))"); }
 
   else if (ALLOWED_GAME_TYPES.has(type)) { where.push("g.game_type = ?"); binds.push(type); }
   else { where.push("g.game_type NOT IN ('online','retro')"); }
@@ -175,10 +175,22 @@ async function searchGames(request, env, ctx) {
   const count = await env.DB.prepare(`SELECT COUNT(*) AS total FROM games g WHERE ${whereSql}`).bind(...binds).first();
   const stmt = env.DB.prepare(`
     SELECT g.id, g.slug, g.title, g.title_en, substr(g.description, 1, 240) AS description, g.cover_url, g.category,
-      CASE WHEN EXISTS (SELECT 1 FROM game_platforms pm WHERE pm.game_id=g.id AND pm.platform='mobile' AND (pm.source_slug='xkkgame' OR pm.source_slug IN (SELECT slug FROM sources WHERE kind='mobile' AND enabled=1)))
-        AND NOT EXISTS (SELECT 1 FROM game_platforms pcp WHERE pcp.game_id=g.id AND pcp.platform='pc')
-      THEN 'mobile' ELSE 'pc' END AS game_type,
-      (SELECT GROUP_CONCAT(gp.platform, '|') FROM game_platforms gp WHERE gp.game_id=g.id AND (gp.platform!='mobile' OR gp.source_slug='xkkgame' OR gp.source_slug IN (SELECT slug FROM sources WHERE kind='mobile' AND enabled=1))) AS platforms,
+      CASE WHEN (g.category='手机游戏' OR EXISTS (
+  SELECT 1 FROM downloads md JOIN game_sources mgs ON mgs.id=md.game_source_id
+  WHERE mgs.game_id=g.id AND md.status='active' AND (
+    lower(md.file_name) LIKE '%.apk' OR lower(md.file_name) LIKE '%.xapk' OR
+    lower(md.file_name) LIKE '%.apkm' OR lower(md.file_name) LIKE '%.apks' OR
+    lower(md.file_name) LIKE '%.obb' OR lower(md.mime_type)='application/vnd.android.package-archive'
+  )
+)) THEN 'mobile' ELSE 'pc' END AS game_type,
+      (SELECT GROUP_CONCAT(gp.platform, '|') FROM game_platforms gp WHERE gp.game_id=g.id AND (gp.platform!='mobile' OR (g.category='手机游戏' OR EXISTS (
+  SELECT 1 FROM downloads md JOIN game_sources mgs ON mgs.id=md.game_source_id
+  WHERE mgs.game_id=g.id AND md.status='active' AND (
+    lower(md.file_name) LIKE '%.apk' OR lower(md.file_name) LIKE '%.xapk' OR
+    lower(md.file_name) LIKE '%.apkm' OR lower(md.file_name) LIKE '%.apks' OR
+    lower(md.file_name) LIKE '%.obb' OR lower(md.mime_type)='application/vnd.android.package-archive'
+  )
+)))) AS platforms,
       g.play_url, g.embed_allowed, g.updated_at,
       (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags,
       (SELECT GROUP_CONCAT(DISTINCT s.name) FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND s.kind IN ('pc','mobile') AND s.slug NOT IN ('steam','vmos') AND gs.source_url != s.homepage AND s.enabled=1) AS source_names,
@@ -238,7 +250,7 @@ async function getGame(slug, env, ctx, request) {
   `).bind(slug).first();
   if (!row) return json({ error: "游戏不存在" }, 404);
   const [platformRows, sourceRows, downloadRows] = await Promise.all([
-    env.DB.prepare("SELECT gp.platform FROM game_platforms gp WHERE gp.game_id=? AND (gp.platform!='mobile' OR gp.source_slug='xkkgame' OR gp.source_slug IN (SELECT slug FROM sources WHERE kind='mobile' AND enabled=1))").bind(row.id).all(),
+    env.DB.prepare("SELECT gp.platform FROM game_platforms gp JOIN games g ON g.id=gp.game_id WHERE gp.game_id=? AND (gp.platform!='mobile' OR g.category='手机游戏' OR EXISTS (SELECT 1 FROM downloads md JOIN game_sources mgs ON mgs.id=md.game_source_id WHERE mgs.game_id=g.id AND md.status='active' AND (lower(md.file_name) LIKE '%.apk' OR lower(md.file_name) LIKE '%.xapk' OR lower(md.file_name) LIKE '%.apkm' OR lower(md.file_name) LIKE '%.apks' OR lower(md.file_name) LIKE '%.obb' OR lower(md.mime_type)='application/vnd.android.package-archive'))").bind(row.id).all(),
     env.DB.prepare(`SELECT s.name, s.slug, s.kind, s.homepage, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND s.slug NOT IN ('steam','vmos') AND s.kind IN ('pc','mobile') AND s.enabled=1 ORDER BY s.name`).bind(row.id).all(),
     env.DB.prepare(`SELECT d.id, d.file_name, d.mime_type, d.size_bytes, d.version, d.platform, d.architecture, d.sha256, d.package_name, s.name AS source_name FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all()
   ]);
