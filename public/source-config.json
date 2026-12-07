@@ -335,7 +335,9 @@
       ],
       "download_hosts": [],
       "html_selectors": {},
-      "download_links_authorized": false
+      "download_links_authorized": false,
+      "feed_url": "https://www.emu666.com/",
+      "feed_format": "html"
     },
     {
       "slug": "sgh-arcade",
