@@ -1524,7 +1524,15 @@ async function discoverWordPressApiUrls(source, base, hosts) {
   if (!hostAllowed(root, hosts)) return [];
   try {
     const response = await fetchAllowlisted(root.href, hosts, { Accept: "application/json,*/*;q=0.8" });
-    if (!response.ok) return [];
+    if (!response.ok) {
+      // Some WordPress sites expose public posts but disable the public type registry.
+      if (["xkkgame", "gamebzk"].includes(source.slug)) {
+        const posts = new URL("/wp-json/wp/v2/posts", base);
+        posts.search = new URLSearchParams({ per_page: "100", page: "1", _embed: "1" }).toString();
+        return hostAllowed(posts, hosts) ? [posts.href] : [];
+      }
+      return [];
+    }
     const types = await response.json();
     const urls = new Set();
     const add = (restBase) => {
