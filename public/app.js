@@ -12,7 +12,7 @@
   const apiStatus = $("api-status");
 
   const popularTags = ["动作", "RPG", "射击", "冒险", "模拟", "经营", "休闲", "开放世界"];
-  const platformOnlyTags = new Set(["PC", "Windows", "Mobile", "手机游戏", "手机", "安卓游戏", "手游", "Android"]);
+  const platformOnlyTags = new Set(["PC", "Windows", "Mobile", "手机游戏", "手机", "安卓游戏", "手游", "Android", "PC游戏", "电脑游戏"]);
   let page = 1;
   let activeTag = new URLSearchParams(location.search).get("tag") || "";
   let debounceTimer = null;
