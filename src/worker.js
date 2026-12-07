@@ -235,7 +235,7 @@ async function getGame(slug, env, ctx, request) {
     WHERE gs.game_id=? AND gs.source_slug='byrut' AND s.enabled=1
     ORDER BY gs.updated_at DESC LIMIT 1
   `).bind(row.id).first();
-  const sourceUrl = sourceRow ? safeHttpsUrl(sourceRow.source_url, true) : null;
+  const sourceUrl = sourceRow ? safeHttpsUrl(sourceRow.source_url) : null;
   const sourcePageUrl = sourceUrl && hostAllowed(sourceUrl, parseJsonArray(sourceRow.feed_hosts_json)) &&
     isLikelyDetailUrl("byrut", sourceUrl.href) ? sourceUrl.href : null;
   const response = json({
@@ -2312,7 +2312,8 @@ async function enrichMissingGameTranslations(env, limit = 3) {
   if (!env.DB) return { translated: 0, examined: 0 };
   const rows = await env.DB.prepare(`
     SELECT g.id, g.title, g.description, g.instructions, g.category,
-      COALESCE(g.localized_json,'{}') AS localized_json
+      COALESCE(g.localized_json,'{}') AS localized_json,
+      (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags
     FROM games g
     WHERE g.status='published'
       AND EXISTS (SELECT 1 FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug
@@ -2343,6 +2344,8 @@ async function enrichMissingGameTranslations(env, limit = 3) {
     ];
     // One translation request per game per cron tick keeps the batch bounded.
     const candidate = fields.find(([key, value]) => needsSimplifiedChinese(value) && !localized[key]);
+    const rawTags = row.tags ? row.tags.split("|").filter(Boolean).slice(0, 8) : [];
+    const translatedTags = Array.isArray(localized.tags) ? [...localized.tags] : [...rawTags];
     let failed = false;
     if (candidate) {
       const [key, value, originalKey] = candidate;
@@ -2356,7 +2359,19 @@ async function enrichMissingGameTranslations(env, limit = 3) {
         failedCount++;
       }
     } else {
-      localized.done = true;
+      const tagIndex = rawTags.findIndex((tag, index) =>
+        needsSimplifiedChinese(tag) && (!translatedTags[index] || translatedTags[index] === tag));
+      if (tagIndex >= 0) {
+        const result = await translateToSimplifiedChinese(rawTags[tagIndex]);
+        if (result) {
+          translatedTags[tagIndex] = result;
+          localized.tags = translatedTags.concat(rawTags.slice(8));
+          translatedCount++;
+        } else {
+          failed = true;
+          failedCount++;
+        }
+      }
     }
     localized.version = 3;
     if (failed) {
@@ -2365,7 +2380,10 @@ async function enrichMissingGameTranslations(env, limit = 3) {
     } else {
       delete localized.retry_at;
       const stillNeedsTranslation = fields.some(([key, value]) => needsSimplifiedChinese(value) && !localized[key]);
-      localized.done = !stillNeedsTranslation;
+      const stillNeedsTagTranslation = rawTags.some((tag, index) =>
+        needsSimplifiedChinese(tag) && (!translatedTags[index] || translatedTags[index] === tag));
+      localized.done = !stillNeedsTranslation && !stillNeedsTagTranslation;
+      if (localized.tags?.length) localized.tags = localized.tags.concat(rawTags.slice(8));
     }
     await env.DB.prepare("UPDATE games SET localized_json=? WHERE id=?")
       .bind(JSON.stringify(localized), row.id).run();
