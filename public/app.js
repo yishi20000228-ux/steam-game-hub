@@ -130,8 +130,8 @@
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
       sourceCatalog = (data.items || []).filter((source) => !["steam", "sgh-arcade", "vmos"].includes(source.slug));
       const directory = $("source-directory");
-      if (directory) directory.innerHTML = sourceCatalog.filter((source) => /^https:\/\//i.test(source.homepage || "")).map((source) =>
-        `<a class="source-chip" href="${escapeHtml(source.homepage)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.name)} ↗</a>`
+      if (directory) directory.innerHTML = sourceCatalog.filter((source) => ["byrut","xkkgame","gamebzk"].includes(source.slug)).map((source) =>
+        `<a class="source-chip source-search-chip" href="/source.html?source=${encodeURIComponent(source.slug)}"><strong>${escapeHtml(source.name)}</strong><span>本站搜索 →</span></a>`
       ).join("");
     } catch (error) { apiStatus.textContent = `来源列表暂不可用：${error.message}`; }
   }
