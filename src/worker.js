@@ -1791,7 +1791,8 @@ async function parseHtmlDownloads(response, base, source) {
         version: cleanString(element.getAttribute("data-version") || "", 64),
         platform: cleanString(element.getAttribute("data-platform") || "", 32),
         architecture: cleanString(element.getAttribute("data-architecture") || element.getAttribute("data-arch") || "", 32),
-        sha256: cleanString(element.getAttribute("data-sha256") || "", 64)
+        sha256: cleanString(element.getAttribute("data-sha256") || "", 64),
+        package_name: cleanString(element.getAttribute("data-package-name") || element.getAttribute("data-package") || "", 160)
       };
       element.onEndTag(() => {
         if (!current) return;
@@ -1803,8 +1804,14 @@ async function parseHtmlDownloads(response, base, source) {
           if (isFile || isDownloadRoute) {
             let filename = current.file_name || path.split("/").filter(Boolean).pop() || "download.bin";
             try { filename = decodeURIComponent(filename); } catch {}
-            const rawSize = String(current.size_bytes || "").replace(/,/g, "");
-            const parsedSize = Number(rawSize);
+            const rawSize = String(current.size_bytes || "").replace(/,/g, "").trim();
+            const directSize = Number(rawSize);
+            const sizeMatch = rawSize.match(/^([0-9]+(?:\\.[0-9]+)?)\\s*(B|KB|MB|GB|TB)?$/i);
+            const sizeUnit = (sizeMatch?.[2] || "B").toUpperCase();
+            const sizeMultiplier = ({B:1,KB:1024,MB:1048576,GB:1073741824,TB:1099511627776})[sizeUnit] || 1;
+            const parsedSize = Number.isFinite(directSize) && directSize > 0
+              ? Math.round(directSize)
+              : (sizeMatch ? Math.round(Number(sizeMatch[1]) * sizeMultiplier) : null);
             found.push({
               url: url.href,
               file_name: safeFilename(filename),
@@ -1814,6 +1821,7 @@ async function parseHtmlDownloads(response, base, source) {
               platform: current.platform,
               architecture: current.architecture,
               sha256: /^[a-f0-9]{64}$/i.test(current.sha256) ? current.sha256.toLowerCase() : "",
+              package_name: current.package_name,
               authorized: true,
               source_slug: source.slug
             });
