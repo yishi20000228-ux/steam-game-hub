@@ -350,3 +350,79 @@ body{background:#f5f7fb;color:#172033}
   .search-submit { min-width: 88px; padding: 0 12px; font-size: 14px; }
 }
 .source-chip[href^="/source.html"] { text-decoration: none; }
+
+
+/* Mobile-first polish: touch targets, readable cards, and no horizontal overflow. */
+html{ -webkit-text-size-adjust:100%; }
+img{max-width:100%}
+button,a,select,input{ -webkit-tap-highlight-color:transparent }
+@media(max-width:600px){
+  body{overflow-x:hidden}
+  .hero{padding:22px 13px 25px}
+  .hero-inner:before{margin-bottom:20px}
+  .hero h1{font-size:clamp(27px,8vw,34px);line-height:1.2}
+  .hero-subtitle{line-height:1.55}
+  .search-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;height:auto;min-height:0;padding:9px;border-radius:14px}
+  .search-bar .select-wrap{grid-column:1/-1;width:100%;height:34px;margin:0;padding:0 2px 6px;border:0;border-bottom:1px solid #e8ebf1}
+  .search-bar .select-wrap select{width:100%;max-width:none;min-width:0;height:30px;font-size:13px}
+  .search-bar input{grid-column:1;grid-row:2;width:100%;height:42px;padding:0 7px;font-size:14px}
+  .search-bar .search-submit{grid-column:2;grid-row:2;min-width:82px;height:40px;padding:0 11px;font-size:13px}
+  .search-bar .steam-store-link{grid-column:1/-1;justify-self:stretch;margin:0;padding:10px 12px;text-align:center;font-size:12px}
+  .tag-row{justify-content:flex-start;overflow-x:auto;flex-wrap:nowrap;padding:2px 0 7px;scrollbar-width:none}
+  .tag-row::-webkit-scrollbar{display:none}
+  .tag-chip{flex:0 0 auto;min-height:34px;font-size:11px}
+  .source-directory{display:flex;flex-wrap:nowrap!important;overflow-x:auto;max-height:none!important;padding-bottom:5px;scrollbar-width:none}
+  .source-directory::-webkit-scrollbar{display:none}
+  .source-directory .source-chip{flex:0 0 auto}
+  .hero-tools{align-items:flex-start}
+  .main-content{padding:23px 12px 42px}
+  .results-head{align-items:flex-start;gap:8px}
+  .results-head>div:first-child{min-width:0}
+  .results-head h2{font-size:20px}
+  .results-head p{max-width:none;font-size:11px}
+  .result-count{flex:0 0 auto;white-space:nowrap}
+  .game-grid{grid-template-columns:minmax(0,1fr);gap:13px}
+  .game-card{display:flex;flex-direction:column;min-width:0;border-radius:14px}
+  .cover-wrap{width:100%;height:auto;min-height:0;aspect-ratio:16/9}
+  .cover-wrap img,.cover-wrap .generated-cover{width:100%;height:100%;min-height:0}
+  .game-info{padding:12px 13px 13px}
+  .title-row h3{font-size:16px;line-height:1.4}
+  .game-en{font-size:11px}
+  .game-description{display:-webkit-box;min-height:0;font-size:12px;line-height:1.65;-webkit-line-clamp:3}
+  .tag-list{display:flex;max-height:52px;overflow:hidden}
+  .game-tag{font-size:10px}
+  .source-list{max-height:none;overflow:visible}
+  .source-chip{font-size:10px}
+  .card-actions{gap:7px;flex-wrap:wrap}
+  .action-btn{min-height:38px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;padding:8px 11px}
+  .pagination{gap:12px;padding-top:22px}
+  .pagination button{min-height:40px;padding:8px 13px}
+  .footer{padding:18px 13px;line-height:1.6}
+  .detail-topbar{position:sticky;top:0;z-index:8}
+  .detail-topbar nav{gap:12px}
+  .detail-hero-inner{grid-template-columns:104px minmax(0,1fr);gap:13px}
+  .detail-section-nav{justify-content:flex-start;overflow-x:auto;scrollbar-width:none}
+  .detail-section-nav::-webkit-scrollbar{display:none}
+  .detail-section-nav a{flex:0 0 auto;min-height:42px}
+  .detail-content-grid{padding:0 10px}
+  .detail-source-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .source-route-actions{gap:6px}
+  .route-action{min-height:36px;font-size:10px;padding:0 10px}
+  .source-route-copy strong,.source-route-copy span{overflow-wrap:anywhere}
+  .source-route-copy span{white-space:normal}
+  .source-viewer-toolbar{flex-wrap:wrap;justify-content:flex-end}
+  .source-viewer-heading{max-width:44%}
+}
+@media(max-width:380px){
+  .detail-hero-inner{grid-template-columns:84px minmax(0,1fr);gap:10px}
+  .detail-title-row h1{font-size:21px}
+  .detail-hero-description{font-size:10px}
+  .detail-hero-cta{padding:0 8px;font-size:9px}
+  .detail-content-panel,.detail-route-panel{padding:12px}
+  .detail-source-grid{grid-template-columns:1fr}
+  .source-route-card{grid-template-columns:28px minmax(0,1fr)}
+  .source-route-mark{width:28px;height:28px}
+}
+@media(hover:none){
+  .game-card:hover{transform:none;box-shadow:0 4px 16px #233b5b08}
+}
