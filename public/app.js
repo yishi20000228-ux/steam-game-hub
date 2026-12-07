@@ -128,7 +128,7 @@
       const response = await fetch("/api/sources", { headers: { Accept: "application/json" } });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
-      sourceCatalog = (data.items || []).filter((source) => !["steam", "sgh-arcade"].includes(source.slug));
+      sourceCatalog = (data.items || []).filter((source) => !["steam", "sgh-arcade", "vmos"].includes(source.slug));
       const directory = $("source-directory");
       if (directory) directory.innerHTML = sourceCatalog.filter((source) => /^https:\/\//i.test(source.homepage || "")).map((source) =>
         `<a class="source-chip" href="${escapeHtml(source.homepage)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.name)} ↗</a>`
@@ -146,20 +146,8 @@
       loadResults();
       return;
     }
-    const embedButton = event.target.closest("[data-embed]");
-    if (embedButton) {
-      const playUrl = embedButton.dataset.embed || "";
-      const localArcade = /^\/arcade\/[a-z0-9-]+\/index\.html$/i.test(playUrl);
-      playFrame.setAttribute("sandbox", localArcade
-        ? "allow-scripts allow-pointer-lock allow-fullscreen allow-modals"
-        : "allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-fullscreen allow-modals");
-      playFrame.src = playUrl;
-      $("play-title").textContent = embedButton.dataset.title || "在线游玩";
-      playDialog.showModal();
-    }
+
   });
-  $("close-play").addEventListener("click", () => { playDialog.close(); playFrame.src = "about:blank"; });
-  playDialog.addEventListener("close", () => { playFrame.src = "about:blank"; });
   renderTags();
   // Start independent requests without making first results wait for the source directory.
   loadSources();
