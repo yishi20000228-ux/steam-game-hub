@@ -167,7 +167,7 @@ async function searchGames(request, env, ctx) {
   const where = ["g.status = 'published'", "EXISTS (SELECT 1 FROM game_sources free_gs JOIN sources free_s ON free_s.slug=free_gs.source_slug WHERE free_gs.game_id=g.id AND free_s.slug != 'steam' AND free_s.enabled=1)"];
   const binds = [];
   if (type === "mobile") { where.push("(g.game_type='mobile' OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='mobile'))"); }
-  else if (type === "pc") { where.push("(g.game_type='pc' OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='pc')) AND NOT EXISTS (SELECT 1 FROM game_platforms mobile_gp WHERE mobile_gp.game_id=g.id AND mobile_gp.platform='mobile')"); }
+  else if (type === "pc") { where.push("(EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='pc') OR (g.game_type='pc' AND NOT EXISTS (SELECT 1 FROM game_platforms mobile_gp WHERE mobile_gp.game_id=g.id AND mobile_gp.platform='mobile')))"); }
   else if (type === "online") {
     // 在线分类必须同时满足：明确的游戏入口、在线游戏来源或允许内嵌来源，
     // 且不能同时被识别为 PC/Android 下载游戏。普通资源站详情页不等于可玩的游戏入口。
