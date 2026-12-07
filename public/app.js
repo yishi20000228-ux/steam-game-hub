@@ -128,7 +128,7 @@
       const response = await fetch("/api/sources", { headers: { Accept: "application/json" } });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
-      sourceCatalog = (data.items || []).filter((source) => !["steam", "sgh-arcade", "vmos"].includes(source.slug));
+      sourceCatalog = (data.items || []).filter((source) => !["steam", "vmos"].includes(source.slug));
       const directory = $("source-directory");
       if (directory) directory.innerHTML = sourceCatalog.filter((source) => ["byrut","xkkgame","gamebzk"].includes(source.slug)).map((source) =>
         `<a class="source-chip source-search-chip" href="/source.html?source=${encodeURIComponent(source.slug)}"><strong>${escapeHtml(source.name)}</strong><span>本站搜索 →</span></a>`
