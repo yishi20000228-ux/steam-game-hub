@@ -104,7 +104,6 @@ body{background:#f5f7fb;color:#172033}
  .steam-store-link{margin-left:4px;padding:9px 8px;border-radius:9px;font-size:10px}
  .tag-row{gap:6px}
  .tag-chip{padding:6px 9px;font-size:10px}
- .source-directory{max-height:30px}
  .main-content{padding:28px 13px 52px}
  .results-head{gap:10px}
  .results-head h2{font-size:22px}
@@ -369,9 +368,6 @@ button,a,select,input{ -webkit-tap-highlight-color:transparent }
   .tag-row{justify-content:flex-start;overflow-x:auto;flex-wrap:nowrap;padding:2px 0 7px;scrollbar-width:none}
   .tag-row::-webkit-scrollbar{display:none}
   .tag-chip{flex:0 0 auto;min-height:34px;font-size:11px}
-  .source-directory{display:flex;flex-wrap:nowrap!important;overflow-x:auto;max-height:none!important;padding-bottom:5px;scrollbar-width:none}
-  .source-directory::-webkit-scrollbar{display:none}
-  .source-directory .source-chip{flex:0 0 auto}
   .hero-tools{align-items:flex-start}
   .main-content{padding:23px 12px 42px}
   .results-head{align-items:flex-start;gap:8px}
