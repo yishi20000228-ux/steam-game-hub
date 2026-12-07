@@ -2733,10 +2733,10 @@ export default {
           await ensureCatalogSeed(request, env);
           const check = await env.DB.prepare("SELECT COUNT(*) AS total FROM games WHERE status='published'").first();
           const sources = await env.DB.prepare("SELECT COUNT(*) AS total FROM sources").first();
-          return json({ ok: true, database: true, schema: true, games: Number(check?.total || 0), sources: Number(sources?.total || 0), version: "3.0.0" });
+          return json({ ok: true, database: true, schema: true, games: Number(check?.total || 0), sources: Number(sources?.total || 0), version: "3.0.1" });
         } catch (error) {
           console.error("Health/schema initialization failed:", error?.stack || error);
-          return json({ ok: false, database: true, schema: false, error: cleanString(error?.message || String(error), 500), version: "3.0.0" }, 500);
+          return json({ ok: false, database: true, schema: false, error: cleanString(error?.message || String(error), 500), version: "3.0.1" }, 500);
         }
       }
       if (url.pathname === "/api/steam/search" && request.method === "GET") return steamStoreSearch(request, env, ctx);
