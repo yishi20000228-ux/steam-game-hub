@@ -1030,8 +1030,8 @@ async function importGames(env, items) {
       const sourceSlug = cleanString(download.source_slug || item.source_slug, 50).toLowerCase();
       const source = await getSource(env, sourceSlug);
       const upstreamUrl = safeHttpsUrl(download.url);
-      const allowedHosts = source ? parseJsonArray(source.download_hosts_json) : [];
-      if (!source || !upstreamUrl || !hostAllowed(upstreamUrl, allowedHosts)) { skippedDownloads++; continue; }
+      const allowedHosts = source ? getSourceDownloadHosts(sourceSlug, parseJsonArray(source.feed_hosts_json), parseJsonArray(source.download_hosts_json)) : [];
+      if (!source || !sourceAllowsDownloadLinks(sourceSlug, source.download_links_authorized) || !upstreamUrl || !hostAllowed(upstreamUrl, allowedHosts)) { skippedDownloads++; continue; }
       let gameSourceId = gameSourceIds.get(sourceSlug);
       if (!gameSourceId) {
         await env.DB.prepare(`INSERT INTO game_sources(game_id,source_slug,source_url) VALUES (?,?,?) ON CONFLICT(source_slug,source_url) DO UPDATE SET game_id=excluded.game_id`)
@@ -1421,7 +1421,7 @@ function parseJsonCatalog(body, source, base) {
         const architecture = get(v,architectureKeys);
         const hashValue = get(v,hashKeys).replace(/^sha256[:\s]*/i, "").trim();
         const sha256 = /^[a-f0-9]{64}$/i.test(hashValue) ? hashValue.toLowerCase() : "";
-        const downloadHosts = parseJsonArray(source.download_hosts_json);
+        const downloadHosts = getSourceDownloadHosts(source.slug, hosts, parseJsonArray(source.download_hosts_json));
         const downloadEntries = [
           ...(Array.isArray(v.downloads) ? v.downloads : (v.downloads ? [v.downloads] : [])),
           ...(Array.isArray(v.files) ? v.files : (v.files ? [v.files] : [])),
@@ -1455,7 +1455,7 @@ function parseJsonCatalog(body, source, base) {
           const rawUrl = typeof entry === "string" ? entry : get(entry, ["url","download_url","downloadUrl","file_url","fileUrl","apk_url","apkUrl","href","link"]);
           if (!rawUrl) continue;
           const fileUrl = safeHttpsUrl(absoluteUrl(rawUrl, base));
-          if (!fileUrl || sourceIsMetadataOnly(source.slug) || !source.download_links_authorized || !hostAllowed(fileUrl, downloadHosts)) continue;
+          if (!fileUrl || !sourceAllowsDownloadLinks(source.slug, source.download_links_authorized) || !hostAllowed(fileUrl, downloadHosts)) continue;
           let inferredName = fileUrl.pathname.split("/").filter(Boolean).pop() || (title + ".zip");
           try { inferredName = decodeURIComponent(inferredName); } catch {}
           const entryName = (typeof entry === "object" ? get(entry, fileNameKeys) : "") || fileName;
