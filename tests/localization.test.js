@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { containsCyrillic, needsSimplifiedChinese, parseGameTranslations, localizeGameRow } from "../src/localization.js";
+const worker = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8");
+const gamePage = readFileSync(new URL("../public/game.js", import.meta.url), "utf8");
 
 test("detects Russian Cyrillic text without classifying Chinese or English", () => {
   assert.equal(containsCyrillic("Ведьмак 3"), true);
@@ -40,4 +43,46 @@ test("marks English and Russian game metadata for Simplified Chinese translation
   assert.equal(needsSimplifiedChinese("The Witcher 3"), true);
   assert.equal(needsSimplifiedChinese("一款开放世界角色扮演游戏"), false);
   assert.equal(needsSimplifiedChinese("巫师 3 The Witcher"), false);
+});
+
+
+test("localization exposes original descriptions and instructions", () => {
+  const row = {
+    title: "Game",
+    description: "一款游戏。",
+    instructions: "Move with WASD.",
+    localized_json: JSON.stringify({
+      instructions: "使用 WASD 移动。",
+      original_instructions: "Move with WASD."
+    })
+  };
+  const game = localizeGameRow(row);
+  assert.equal(game.instructions, "使用 WASD 移动。");
+  assert.equal(game.instructions_original, "Move with WASD.");
+  assert.equal(game.translation_status, "complete");
+});
+
+test("translation queue includes instructions-only records and advances in bounded batches", () => {
+  assert.match(worker, /g\.instructions GLOB '\*\[A-Za-z\]\*'/);
+  assert.match(worker, /async function enrichMissingGameTranslations\(env, limit = 3\)/);
+  assert.match(worker, /One translation request per game per cron tick/);
+  assert.match(worker, /await enrichMissingGameTranslations\(env, 3\)/);
+});
+
+test("detail page displays originals and only a validated BYRUTOR source page", () => {
+  assert.match(worker, /source_page_url: sourcePageUrl/);
+  assert.match(worker, /isLikelyDetailUrl\("byrut", sourceUrl\.href\)/);
+  assert.match(gamePage, /target="_blank" rel="noopener noreferrer"/);
+  assert.match(gamePage, /查看 BYRUTOR 来源页面/);
+  assert.match(gamePage, /查看简介原文/);
+  assert.match(gamePage, /查看操作说明原文/);
+  assert.match(gamePage, /暂未找到可验证的授权下载入口/);
+  assert.doesNotMatch(gamePage, /\/api\/download\//);
+});
+
+test("translation coverage endpoint reports field-level coverage", () => {
+  assert.match(worker, /url\.pathname === "\/api\/translation\/status"/);
+  assert.match(worker, /title_coverage_percent/);
+  assert.match(worker, /description_coverage_percent/);
+  assert.match(worker, /instructions_coverage_percent/);
 });
