@@ -69,15 +69,13 @@ test("translation queue includes instructions-only records and advances in bound
   assert.match(worker, /await enrichMissingGameTranslations\(env, 3\)/);
 });
 
-test("detail page displays originals and only a validated BYRUTOR source page", () => {
-  assert.match(worker, /source_page_url: sourcePageUrl/);
-  assert.match(worker, /isLikelyDetailUrl\("byrut", sourceUrl\.href\)/);
-  assert.match(gamePage, /target="_blank" rel="noopener noreferrer"/);
-  assert.match(gamePage, /查看 BYRUTOR 来源页面/);
+test("detail page never displays a BYRUTOR source-page link", () => {
+  assert.doesNotMatch(worker, /source_page_url:/);
+  assert.doesNotMatch(gamePage, /source_page_url|来源页面|BYRUTOR 来源/);
   assert.match(gamePage, /查看简介原文/);
   assert.match(gamePage, /查看操作说明原文/);
   assert.match(gamePage, /暂未找到可验证的授权下载入口/);
-  assert.doesNotMatch(gamePage, /\/api\/download\//);
+  assert.doesNotMatch(gamePage, /\\/api\\/download\\//);
 });
 
 test("translation coverage endpoint reports field-level coverage", () => {
