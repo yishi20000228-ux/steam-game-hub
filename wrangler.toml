@@ -18,6 +18,6 @@ database_name = "steam-game-hub-db"
 database_id = "36063c6e-ecbd-4f69-a230-ba50edcc4804"
 
 [triggers]
-# 每小时轮转一个资源站，降低 D1 免费套餐写入压力；分页游标会持续保留。
-crons = ["0 * * * *"]
+# 全量补库期间每分钟轮转一个资源站；保留每轮采集批次上限和分页游标，避免单次任务超时。
+crons = ["* * * * *"]
 #（注：内容由AI生成）
