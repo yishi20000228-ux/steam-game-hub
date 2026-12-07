@@ -25,13 +25,23 @@ export function localizeGameRow(row, rawTags = []) {
   const tags = Array.isArray(translations.tags) && translations.tags.length
     ? translations.tags
     : rawTags;
+  const description = String(row?.description || "");
+  const instructions = String(row?.instructions || "");
+  const translatedDescription = String(translations.description || "");
+  const translatedInstructions = String(translations.instructions || "");
+  const pending = [
+    ["title", title], ["description", description], ["instructions", instructions], ["category", row?.category || ""]
+  ].some(([key, value]) => needsSimplifiedChinese(value) && !translations[key]);
   const result = {
     ...row,
     title: translations.title || title,
     title_original: translations.original_title || (hasTranslatedTitle ? title : ""),
-    description: translations.description || row?.description || "",
-    instructions: translations.instructions || row?.instructions || "",
+    description: translatedDescription || description,
+    description_original: translations.original_description || (translatedDescription ? description : ""),
+    instructions: translatedInstructions || instructions,
+    instructions_original: translations.original_instructions || (translatedInstructions ? instructions : ""),
     category: translations.category || row?.category || "",
+    translation_status: pending ? "pending" : "complete",
     tags
   };
   delete result.localized_json;
