@@ -5,7 +5,7 @@ const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache
 const MAX_IMPORT_BYTES = 1_000_000;
 const MAX_IMPORT_GAMES = 500;
 const ALLOWED_GAME_TYPES = new Set(["pc", "mobile"]);
-const SEARCHABLE_GAME_WHERE = "g.status = 'published' AND g.game_type NOT IN ('online','retro') AND EXISTS (SELECT 1 FROM game_sources eligible_gs JOIN sources eligible_s ON eligible_s.slug=eligible_gs.source_slug WHERE eligible_gs.game_id=g.id AND eligible_s.slug='byrut' AND eligible_s.enabled=1 AND (lower(eligible_gs.source_url) LIKE '%.html' OR lower(eligible_gs.source_url) LIKE '%index.php%'))"
+const SEARCHABLE_GAME_WHERE = "g.status = 'published' AND g.game_type NOT IN ('online','retro') AND EXISTS (SELECT 1 FROM game_sources eligible_gs JOIN sources eligible_s ON eligible_s.slug=eligible_gs.source_slug WHERE eligible_gs.game_id=g.id AND eligible_s.slug='byrut' AND eligible_s.enabled=1 AND (lower(eligible_gs.source_url) LIKE '%.html%' OR lower(eligible_gs.source_url) LIKE '%index.php%'))"
 
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extraHeaders } });
@@ -897,6 +897,13 @@ async function importGames(env, items) {
   let imported = 0;
   let skippedDownloads = 0;
   for (const item of items) {
+    const itemSources = Array.isArray(item.sources) ? item.sources : (item.source_slug ? [{ slug: item.source_slug, source_url: item.source_url || item.play_url || "" }] : []);
+    const byrutSourceItem = itemSources.find((sourceItem) => cleanString(sourceItem.slug, 50).toLowerCase() === "byrut");
+    const sourceUrl = safeHttpsUrl(item.source_url || byrutSourceItem?.source_url || "", true);
+    const byrutSource = await getSource(env, "byrut");
+    if (!byrutSource || !byrutSource.enabled || !sourceUrl ||
+        !hostAllowed(sourceUrl, parseJsonArray(byrutSource.feed_hosts_json)) ||
+        !isLikelyDetailUrl("byrut", sourceUrl.href)) continue;
     const title = cleanString(item.title, 200);
     if (!title) continue;
     const titleEn = cleanString(item.title_en, 200);
@@ -937,8 +944,7 @@ async function importGames(env, items) {
       if (tagRow) await env.DB.prepare("INSERT OR IGNORE INTO game_tags(game_id,tag_id) VALUES (?,?)").bind(game.id, tagRow.id).run();
     }
 
-    const sourceItems = (Array.isArray(item.sources) ? item.sources : (item.source_slug ? [{ slug: item.source_slug, source_url: item.source_url || item.play_url || "" }] : []))
-      .filter((sourceItem) => cleanString(sourceItem.slug, 50).toLowerCase() === "byrut");
+    const sourceItems = itemSources.filter((sourceItem) => cleanString(sourceItem.slug, 50).toLowerCase() === "byrut");
     const gameSourceIds = new Map();
     for (const sourceItem of sourceItems) {
       const sourceSlug = cleanString(sourceItem.slug, 50).toLowerCase();
