@@ -50,6 +50,29 @@ for (let attempt = 1; attempt <= attempts; attempt++) {
       if (!searchResponse.ok || !Array.isArray(search.items)) {
         throw new Error("D1 search smoke test failed: HTTP " + searchResponse.status + "; " + JSON.stringify(search).slice(0, 800));
       }
+      const catalogProbe = new URL("/api/search", origin);
+      catalogProbe.searchParams.set("page", "1");
+      catalogProbe.searchParams.set("limit", "1");
+      const catalogResponse = await fetch(catalogProbe, {
+        headers: { Accept: "application/json", "Cache-Control": "no-cache" },
+        signal: AbortSignal.timeout(15000)
+      });
+      const catalog = await catalogResponse.json();
+      const sampleGame = Array.isArray(catalog.items) ? catalog.items[0] : null;
+      if (!catalogResponse.ok || !sampleGame?.slug) {
+        throw new Error("First-page catalogue smoke test failed: HTTP " + catalogResponse.status + "; " + JSON.stringify(catalog).slice(0, 800));
+      }
+      const detailResponse = await fetch(new URL("/api/game/" + encodeURIComponent(sampleGame.slug), origin), {
+        headers: { Accept: "application/json", "Cache-Control": "no-cache" },
+        signal: AbortSignal.timeout(15000)
+      });
+      const detail = await detailResponse.json();
+      if (!detailResponse.ok || !Array.isArray(detail.downloads)) {
+        throw new Error("Game detail/download smoke test failed: HTTP " + detailResponse.status + "; " + JSON.stringify(detail).slice(0, 800));
+      }
+      const firstTorrent = detail.downloads.find((item) => item?.type === "torrent" &&
+        /^https:\/\//i.test(String(item.url || "")) &&
+        ["byrutgame.org", "l.utorria.ru"].includes(new URL(item.url).hostname.toLowerCase()));
       console.log(JSON.stringify({
         ok: true,
         workerVersion: health.version,
@@ -60,7 +83,7 @@ for (let attempt = 1; attempt <= attempts; attempt++) {
         searchableGames: health.searchable_games,
         enabledSources: health.enabled_sources,
         sources: health.sources,
-        searchEndpoint: "ok",
+        searchEndpoint: "ok",\n        catalogueEndpoint: "ok",\n        detailEndpoint: "ok",\n        sampleGameTitle: sampleGame.title,\n        sampleDownloadCount: detail.downloads.length,\n        sampleHasTorrent: Boolean(firstTorrent),
         sourcesEndpoint: "ok",
         translationCoverage: translation
       }, null, 2));
