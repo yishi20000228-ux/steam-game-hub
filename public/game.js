@@ -60,15 +60,27 @@
       const translationNotice = game.translation_status === "pending"
         ? '<p class="detail-translation-pending">简体中文资料仍在补全，部分内容暂时显示原文。</p>'
         : "";
-      const sourceEntry = game.source_page_url
-        ? `<section class="detail-content-panel detail-source-panel">
-            <div class="detail-section-heading"><div><span>ORIGINAL SOURCE</span><h2>来源页面</h2></div></div>
-            <a class="detail-source-entry" href="${esc(game.source_page_url)}" target="_blank" rel="noopener noreferrer">查看 BYRUTOR 来源页面 ↗</a>
-            <p class="detail-source-warning">第三方页面及其文件由来源网站提供。本站不托管、不验证其文件安全，也不提供未经核实的下载直链。请优先使用游戏发行商的正版渠道。</p>
-            <p class="detail-download-empty">暂未找到可验证的授权下载入口。</p>
-          </section>`
-        : '<section class="detail-content-panel detail-source-panel"><h2>来源页面</h2><p class="detail-download-empty">暂未找到可验证的来源页面或授权下载入口。</p></section>';
-
+      const downloadTypeLabels = { magnet: "磁力链接", torrent: "种子文件", direct: "直链下载", cloud: "网盘链接" };
+      const downloadItems = (Array.isArray(game.downloads) ? game.downloads : []).filter((item) => {
+        const value = String(item.url || "");
+        if (item.type === "magnet" && /^magnet:\?xt=urn:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})/i.test(value)) return true;
+        try { return new URL(value).protocol === "https:"; } catch { return false; }
+      });
+      const downloadSection = [
+        '<section id="downloads" class="detail-content-panel detail-download-panel">',
+        '<div class="detail-section-heading"><div><span>DOWNLOAD OPTIONS</span><h2>下载选项</h2></div></div>',
+        downloadItems.length ? '<div class="detail-download-list">' + downloadItems.map((item) => {
+          const type = downloadTypeLabels[item.type] || "下载链接";
+          const magnet = item.type === "magnet";
+          const magnetUri = /^magnet:/i.test(String(item.url || ""));
+          const size = Number(item.size_bytes) > 0 ? " · " + (Number(item.size_bytes) / 1073741824).toFixed(2) + " GB" : "";
+          const version = item.version ? " · " + esc(item.version) : "";
+          const action = magnet ? "打开磁力链接" : item.type === "torrent" ? "下载种子" : "打开下载链接";
+          const target = magnetUri ? "" : ' target="_blank" rel="noopener noreferrer"';
+          return '<article class="detail-download-card"><div class="detail-download-meta"><span class="detail-download-kind">' + type + '</span><strong>' + esc(item.file_name || "游戏文件") + '</strong><small>' + esc(item.platform || "PC") + version + size + '</small></div><a class="detail-download-button" href="' + esc(item.url) + '"' + target + '>' + action + '</a></article>';
+        }).join("") + '</div><p class="detail-download-warning">下载链接来自第三方网站，本站未对文件进行安全扫描。请自行核对文件并使用安全软件检查。</p>' : '<p class="detail-download-empty">暂未采集到可用下载链接。采集器会在后续任务中继续检查。</p>',
+        '</section>'
+      ].join("");
       root.innerHTML = `
         <section class="detail-hero">
           <div class="detail-hero-glow"></div>
@@ -82,7 +94,7 @@
         </section>
 
         <nav class="detail-section-nav" aria-label="详情页导航">
-          <a href="#overview">简介</a><a href="#instructions">操作说明</a>
+          <a href="#overview">简介</a><a href="#instructions">操作说明</a><a href="#downloads">下载</a>
         </nav>
 
         <div class="detail-content-grid detail-content-grid-single">
@@ -99,7 +111,7 @@
               ${instructions}
               ${originalInstructions}
             </section>
-            ${sourceEntry}
+            ${downloadSection}
           </div>
 
         </div>

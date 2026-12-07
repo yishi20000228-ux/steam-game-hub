@@ -80,8 +80,13 @@ jobs:
       - name: Check live Worker smoke test script
         run: node --check scripts/check-live-worker.mjs
       - name: Verify deployed Cloudflare Worker and D1 search endpoint
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && vars.WORKER_ORIGIN != ''
+        env:
+          WORKER_ORIGIN: ${{ vars.WORKER_ORIGIN }}
         run: node scripts/check-live-worker.mjs
+      - name: Explain live Worker smoke check skipped
+        if: github.event_name == 'push' && vars.WORKER_ORIGIN == ''
+        run: echo "::warning::Live Worker smoke check skipped because repository Actions variable WORKER_ORIGIN is not configured; frontend and Worker syntax checks still run."
       - name: Validate source configuration and resource manifest schema
         run: |
           node -e "JSON.parse(require('fs').readFileSync('public/source-config.json', 'utf8')); JSON.parse(require('fs').readFileSync('public/import-template.json', 'utf8'))"

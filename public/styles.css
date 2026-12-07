@@ -486,3 +486,15 @@ button,a,select,input{ -webkit-tap-highlight-color:transparent }
 .detail-source-entry{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:10px 16px;border-radius:10px;background:#253b5b;color:#fff;text-decoration:none;font-weight:600}
 .detail-source-warning,.detail-download-empty{margin:12px 0 0;font-size:13px;line-height:1.7;color:#64748b}
 @media(max-width:760px){.detail-original-text{padding:10px 12px}.detail-source-entry{width:100%;min-height:44px}}
+
+.detail-download-panel{margin-top:18px}
+.detail-download-list{display:grid;gap:12px}
+.detail-download-card{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px;border:1px solid #e3e9f1;border-radius:12px;background:#fbfcfe}
+.detail-download-meta{display:grid;gap:5px;min-width:0}
+.detail-download-kind{width:max-content;padding:4px 8px;border-radius:99px;background:#e8eef9;color:#405f91;font-size:11px;font-weight:750}
+.detail-download-meta strong{overflow-wrap:anywhere;color:#25364d;font-size:14px}
+.detail-download-meta small{color:#8792a2;font-size:12px}
+.detail-download-button{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:9px 14px;border-radius:9px;background:#315fc4;color:#fff;text-decoration:none;font-size:13px;font-weight:750}
+.detail-download-button:hover{background:#244b9e}
+.detail-download-warning,.detail-download-empty{margin:12px 0 0;color:#6b7788;font-size:13px;line-height:1.7}
+@media(max-width:620px){.detail-download-card{align-items:stretch;flex-direction:column}.detail-download-button{width:100%;min-height:44px}}

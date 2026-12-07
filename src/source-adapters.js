@@ -18,7 +18,8 @@ const ADAPTERS = Object.freeze({
       image: "img[data-src], img[data-original], img[data-lazy-src], img[src]",
       description: ".shortstory__desc, .shortstory-content, .entry-content, .description, .shortstory__text"
     },
-    metadataOnly: true,
+    downloadLinksAuthorized: true,
+    downloadHosts: ["byrutgame.org", "l.utorria.ru"],
     pageSize: 20
   }
 });
@@ -151,8 +152,47 @@ export function getSourceDownloadHosts(sourceSlug, feedHosts = [], configuredHos
   return [...new Set([
     ...(configuredHosts || []),
     ...(feedHosts || []),
-    ...COMMON_CLOUD_HOSTS
+    ...(adapter.downloadHosts || [])
   ].map((value) => String(value).toLowerCase().trim()).filter(Boolean))];
+}
+
+export function normalizeDownloadTarget(sourceSlug, rawValue, baseUrl, allowedHosts = [], label = "") {
+  if (!sourceAllowsDownloadLinks(sourceSlug, false)) return null;
+  const raw = String(rawValue || "").trim();
+  if (!raw || raw.length > 4096) return null;
+  if (/^magnet:/i.test(raw)) {
+    try {
+      const magnet = new URL(raw);
+      const topics = magnet.searchParams.getAll("xt");
+      const validTopic = topics.length === 1 &&
+        /^urn:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})$/i.test(topics[0]);
+      if (magnet.protocol !== "magnet:" || !validTopic || raw.length > 2048) return null;
+      return { url: magnet.href, type: "magnet" };
+    } catch { return null; }
+  }
+  let url;
+  try { url = new URL(raw, baseUrl); } catch { return null; }
+  if (url.protocol !== "https:" || url.username || url.password) return null;
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  if (!allowedHosts.some((item) => {
+    const allowed = String(item || "").toLowerCase().trim();
+    return allowed && (host === allowed || host.endsWith("." + allowed));
+  })) return null;
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
+      host.endsWith(".internal") || host.endsWith(".home.arpa") || host.includes(":") ||
+      /^(?:0x[0-9a-f]+|\d+)(?:\.(?:0x[0-9a-f]+|\d+))*$/i.test(host)) return null;
+  const path = url.pathname.toLowerCase();
+  const text = String(label || "").toLowerCase();
+  const directLabel = /无须?种子|不使用种子|without\s*torrent|без\s*торрента/i.test(text);
+  const magnetRedirect = url.searchParams.get("magnet") === "1" || /magnet/i.test(text);
+  const torrent = /\.torrent$/i.test(path) ||
+    (host === "l.utorria.ru" && /\/download\//i.test(path)) ||
+    (!directLabel && !magnetRedirect && /磁力|种子|torrent|торрент/i.test(text));
+  const direct = /\.(?:zip|7z|rar|001|exe|msi|iso|apk|xapk|apkm|apks|obb|dmg|pkg|tar|gz|bz2|xz)$/i.test(path) || directLabel;
+  const route = /(?:^|\/)download(?:\/|$)/i.test(path) ||
+    /(?:^|[?&])do=download(?:&|$)/i.test(url.search);
+  if (!torrent && !direct && !route) return null;
+  return { url: url.href, type: magnetRedirect ? "magnet" : torrent ? "torrent" : "direct" };
 }
 
 export function isKnownCloudShareUrl(sourceSlug, value) {
@@ -161,6 +201,8 @@ export function isKnownCloudShareUrl(sourceSlug, value) {
   try { url = new URL(value); } catch { return false; }
   if (url.protocol !== "https:") return false;
   const host = url.hostname.toLowerCase();
+  const allowedHosts = getSourceDownloadHosts(sourceSlug, [], []);
+  if (!allowedHosts.some((allowed) => host === allowed || host.endsWith("." + allowed))) return false;
   const known = COMMON_CLOUD_HOSTS.some((allowed) => host === allowed || host.endsWith("." + allowed));
   if (!known || url.pathname === "/") return false;
   if (/^(?:lanzou|lanzoui|lanzoux|lanzouw|lanzouj|lanzoub|lanzouy)\.com$/i.test(host)) return true;
