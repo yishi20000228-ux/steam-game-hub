@@ -86,3 +86,11 @@ test("translation coverage endpoint reports field-level coverage", () => {
   assert.match(worker, /description_coverage_percent/);
   assert.match(worker, /instructions_coverage_percent/);
 });
+
+
+test("Steam metadata lookup matches source-language titles before requesting Chinese details", () => {
+  assert.match(worker, /containsCyrillic\(query\) \? "ru" : "english"/);
+  assert.match(worker, /l: "schinese", cc: "cn"/);
+  assert.match(worker, /title: cleanString\(data\.name \|\| "", 200\)/);
+  assert.match(worker, /localized\.steam_metadata_checked_at/);
+});
