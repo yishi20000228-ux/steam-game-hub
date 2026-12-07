@@ -180,8 +180,8 @@ const COMMON_CLOUD_HOSTS = Object.freeze([
 
 export function sourceAllowsDownloadLinks(sourceSlug, configuredAllowed = false) {
   const adapter = getSourceAdapter(sourceSlug);
-  if (!adapter || adapter.metadataOnly) return false;
-  return Boolean(configuredAllowed || adapter.downloadLinksAuthorized);
+  if (adapter?.metadataOnly) return false;
+  return Boolean(configuredAllowed || adapter?.downloadLinksAuthorized);
 }
 
 export function getSourceDownloadHosts(sourceSlug, feedHosts = [], configuredHosts = []) {
