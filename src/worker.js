@@ -994,7 +994,8 @@ async function importGames(env, items) {
       const sha256 = /^[a-f0-9]{64}$/.test(rawHash) ? rawHash : null;
       await env.DB.prepare(`INSERT INTO downloads(game_source_id,upstream_url,file_name,mime_type,size_bytes,version,platform,architecture,sha256,package_name,is_authorized,status,updated_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,1,'active',CURRENT_TIMESTAMP)
-        ON CONFLICT(game_source_id,upstream_url) DO UPDATE SET file_name=excluded.file_name,mime_type=excluded.mime_type,size_bytes=excluded.size_bytes,version=excluded.version,platform=excluded.platform,architecture=excluded.architecture,sha256=excluded.sha256,package_name=excluded.package_name,is_authorized=1,status='active',updated_at=CURRENT_TIMESTAMP`)
+        ON CONFLICT(game_source_id,upstream_url) DO UPDATE SET file_name=excluded.file_name,mime_type=excluded.mime_type,size_bytes=excluded.size_bytes,version=excluded.version,platform=excluded.platform,architecture=excluded.architecture,sha256=excluded.sha256,package_name=excluded.package_name,is_authorized=1,status='active',updated_at=CURRENT_TIMESTAMP
+        WHERE downloads.file_name IS NOT excluded.file_name OR downloads.mime_type IS NOT excluded.mime_type OR downloads.size_bytes IS NOT excluded.size_bytes OR downloads.version IS NOT excluded.version OR downloads.platform IS NOT excluded.platform OR downloads.architecture IS NOT excluded.architecture OR downloads.sha256 IS NOT excluded.sha256 OR downloads.package_name IS NOT excluded.package_name OR downloads.is_authorized<>1 OR downloads.status<>'active'`)
         .bind(gameSourceId, normalizedDownload.url, safeFilename(download.file_name || `${title}.${normalizedDownload.type === "torrent" || normalizedDownload.type === "magnet" ? "torrent" : "zip"}`), cleanString(download.mime_type, 100) || (normalizedDownload.type === "torrent" || normalizedDownload.type === "magnet" ? "application/x-bittorrent" : "application/octet-stream"), Number.isFinite(Number(download.size_bytes)) ? Number(download.size_bytes) : null, cleanString(download.version, 64) || null, cleanString(download.platform, 32) || null, cleanString(download.architecture, 32) || null, sha256, cleanString(download.package_name, 160) || null).run();
     }
     imported++;
@@ -1911,7 +1912,7 @@ async function parseHtmlDownloads(response, base, source) {
           try { filename = decodeURIComponent(filename); } catch {}
           const rawSize = String(current.size_bytes || "").replace(/,/g, "").trim();
           const directSize = Number(rawSize);
-          const sizeMatch = rawSize.match(/^([0-9]+(?:\\.[0-9]+)?)\\s*(B|KB|MB|GB|TB)?$/i);
+          const sizeMatch = rawSize.match(/^([0-9]+(?:\.[0-9]+)?)\s*(B|KB|MB|GB|TB)?$/i);
           const sizeUnit = (sizeMatch?.[2] || "B").toUpperCase();
           const sizeMultiplier = ({B:1,KB:1024,MB:1048576,GB:1073741824,TB:1099511627776})[sizeUnit] || 1;
           const parsedSize = Number.isFinite(directSize) && directSize > 0 ? Math.round(directSize) : (sizeMatch ? Math.round(Number(sizeMatch[1]) * sizeMultiplier) : null);
