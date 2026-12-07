@@ -168,9 +168,9 @@ async function searchGames(request, env, ctx) {
   }
   if (q) {
     // LIKE 同时覆盖中文、英文、短词和部分词匹配，避免 FTS 对中文整句搜索漏结果。
-    const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
-    where.push("(g.title LIKE ? ESCAPE '\\' OR g.title_en LIKE ? ESCAPE '\\' OR g.description LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id AND t.name LIKE ? ESCAPE '\\'))");
-    binds.push(like, like, like, like);
+    const like = `%${q}%`;
+    where.push("(g.title LIKE ? OR g.title_en LIKE ? OR g.description LIKE ? OR g.instructions LIKE ? OR g.category LIKE ? OR EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id AND t.name LIKE ?) OR EXISTS (SELECT 1 FROM game_sources qgs JOIN sources qs ON qs.slug=qgs.source_slug WHERE qgs.game_id=g.id AND (qs.name LIKE ? OR qgs.source_url LIKE ?)) OR EXISTS (SELECT 1 FROM downloads qd JOIN game_sources qdgs ON qdgs.id=qd.game_source_id WHERE qdgs.game_id=g.id AND (qd.file_name LIKE ? OR qd.version LIKE ? OR qd.package_name LIKE ?)))");
+    binds.push(like, like, like, like, like, like, like, like, like, like, like);
   }
   const whereSql = where.join(" AND ");
   const count = await env.DB.prepare(`SELECT COUNT(*) AS total FROM games g WHERE ${whereSql}`).bind(...binds).first();
@@ -2287,7 +2287,7 @@ async function collectFeeds(env, onlySourceSlug = null) {
             if (body.length > 5_000_000) break;
             if (!apiDiscoveryAttempted) {
               discoveredApiUrls = await discoverJsonApiUrls(body, pageUrl, feedHosts);
-              if (source.slug === "xkkgame") discoveredApiUrls.push(...await discoverWordPressApiUrls(source, pageUrl, feedHosts));
+              discoveredApiUrls.push(...await discoverWordPressApiUrls(source, pageUrl, feedHosts));
               discoveredApiUrls = [...new Set(discoveredApiUrls)].slice(0, 8);
               apiDiscoveryAttempted = true;
             }

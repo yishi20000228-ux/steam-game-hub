@@ -77,7 +77,7 @@
     const controller = new AbortController();
     activeSearchController = controller;
     const requestId = ++searchRequestId;
-    grid.innerHTML = '<div class="state-card">正在搜索数据库…</div>';
+    grid.innerHTML = '<div class="state-card">正在搜索全部已收录来源…</div>';
     try {
       const response = await fetch(`/api/search?${params}`, { headers: { Accept: "application/json" }, signal: controller.signal });
       const data = await response.json();
@@ -87,16 +87,16 @@
       total = Number(data.total || 0);
       resultCount.textContent = `${total} 款游戏`;
       resultsTitle.textContent = query ? `“${query}”的搜索结果` : activeTag ? `标签：${activeTag}` : "精选游戏";
-      resultDescription.textContent = "覆盖已接入的免费游戏资源站；Steam 商店保持独立，不混入此处的免费资源搜索结果。";
-      apiStatus.textContent = "搜索数据库已连接";
+      resultDescription.textContent = "一个搜索框同时搜索本站已收录的多个资源站。Steam 仅保留官方入口。";
+      apiStatus.textContent = "统一搜索已连接";
       if (displayItems.length) {
         grid.innerHTML = displayItems.map(cardHtml).join("");
       } else {
         const sourceSearchLinks = sourceCatalog.map((source) => {
           try {
             const domain = new URL(source.homepage).hostname.replace(/^www[.]/i, "");
-            const searchUrl = "https://www.google.com/search?q=" + encodeURIComponent("site:" + domain + " " + query);
-            return `<a class="source-chip" href="${escapeHtml(searchUrl)}" target="_blank" rel="noopener noreferrer">在 ${escapeHtml(source.name)} 搜索 ↗</a>`;
+            const searchUrl = "https://www.baidu.com/s?wd=" + encodeURIComponent("site:" + domain + " " + query);
+            return `<a class="source-chip" href="${escapeHtml(searchUrl)}" target="_blank" rel="noopener noreferrer">打开 ${escapeHtml(source.name)} ↗</a>`;
           } catch { return ""; }
         }).join("");
         grid.innerHTML = `<div class="state-card">暂时没有直接匹配的收录结果。你可以继续按关键词搜索已连接的资源站：<div class="source-list" style="justify-content:center;margin-top:16px">${sourceSearchLinks}</div></div>`;
@@ -131,7 +131,7 @@
       sourceCatalog = (data.items || []).filter((source) => !["steam", "sgh-arcade", "vmos"].includes(source.slug));
       const directory = $("source-directory");
       if (directory) directory.innerHTML = sourceCatalog.filter((source) => /^https:\/\//i.test(source.homepage || "")).map((source) =>
-        `<a class="source-chip" href="/source.html?slug=${encodeURIComponent(source.slug)}">${escapeHtml(source.name)} · 独立搜索</a>`
+        `<a class="source-chip" href="/source.html?slug=${encodeURIComponent(source.slug)}">${escapeHtml(source.name)} · 浏览目录</a>`
       ).join("");
     } catch (error) { apiStatus.textContent = `来源列表暂不可用：${error.message}`; }
   }
