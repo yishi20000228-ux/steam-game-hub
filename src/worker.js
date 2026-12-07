@@ -1460,7 +1460,8 @@ function parseJsonCatalog(body, source, base) {
           if (!fileUrl || !sourceAllowsDownloadLinks(source.slug, source.download_links_authorized) || !hostAllowed(fileUrl, downloadHosts)) continue;
           let inferredName = fileUrl.pathname.split("/").filter(Boolean).pop() || (title + ".zip");
           try { inferredName = decodeURIComponent(inferredName); } catch {}
-          const entryName = (typeof entry === "object" ? get(entry, fileNameKeys) : "") || fileName;
+          const isCloudShare = isKnownCloudShareUrl(source.slug, fileUrl.href);
+          const entryName = (typeof entry === "object" ? get(entry, fileNameKeys) : "") || fileName || (isCloudShare ? "网盘分享链接" : "");
           const entryMime = (typeof entry === "object" ? get(entry, mimeKeys) : "") || mimeType;
           const entrySize = typeof entry === "object" ? sizeBytes(get(entry, sizeKeys)) : null;
           const entryVersion = typeof entry === "object" ? get(entry, versionKeys) : "";
@@ -1472,7 +1473,7 @@ function parseJsonCatalog(body, source, base) {
             source_slug: source.slug,
             url: fileUrl.href,
             file_name: safeFilename(entryName || inferredName),
-            mime_type: cleanString(entryMime || mimeType, 100) || "application/octet-stream",
+            mime_type: isCloudShare ? "text/html" : (cleanString(entryMime || mimeType, 100) || "application/octet-stream"),
             size_bytes: entrySize || sizeBytes(get(v, sizeKeys)),
             version: cleanString(entryVersion || version, 64),
             platform: cleanString(entryPlatform || assetPlatform, 32),
