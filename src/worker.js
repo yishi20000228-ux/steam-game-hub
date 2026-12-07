@@ -5,7 +5,7 @@ const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache
 const MAX_IMPORT_BYTES = 1_000_000;
 const MAX_IMPORT_GAMES = 500;
 const ALLOWED_GAME_TYPES = new Set(["pc", "mobile"]);
-const SEARCHABLE_GAME_WHERE = "g.status = 'published' AND g.game_type NOT IN ('online','retro') AND EXISTS (SELECT 1 FROM game_sources eligible_gs JOIN sources eligible_s ON eligible_s.slug=eligible_gs.source_slug WHERE eligible_gs.game_id=g.id AND eligible_s.slug='byrut' AND eligible_s.enabled=1 AND (lower(eligible_gs.source_url) LIKE '%.html' OR lower(eligible_gs.source_url) LIKE '%index.php%'));"
+const SEARCHABLE_GAME_WHERE = "g.status = 'published' AND g.game_type NOT IN ('online','retro') AND EXISTS (SELECT 1 FROM game_sources eligible_gs JOIN sources eligible_s ON eligible_s.slug=eligible_gs.source_slug WHERE eligible_gs.game_id=g.id AND eligible_s.slug='byrut' AND eligible_s.enabled=1 AND (lower(eligible_gs.source_url) LIKE '%.html' OR lower(eligible_gs.source_url) LIKE '%index.php%'))"
 
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extraHeaders } });
