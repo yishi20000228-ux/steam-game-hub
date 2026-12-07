@@ -186,7 +186,8 @@ export function sourceAllowsDownloadLinks(sourceSlug, configuredAllowed = false)
 
 export function getSourceDownloadHosts(sourceSlug, feedHosts = [], configuredHosts = []) {
   const adapter = getSourceAdapter(sourceSlug);
-  if (!adapter || adapter.metadataOnly || !adapter.downloadLinksAuthorized) {
+  if (adapter?.metadataOnly) return [];
+  if (!adapter || !adapter.downloadLinksAuthorized) {
     return [...new Set((configuredHosts || []).map((value) => String(value).toLowerCase().trim()).filter(Boolean))];
   }
   return [...new Set([
