@@ -1,5 +1,5 @@
 import { buildSourceCatalogUrls, buildSourceSitemapUrls, getSourceAdapterSelectors, isCatalogListingUrl, isLikelyDetailUrl, sourceAllowsDownloadLinks, getSourceDownloadHosts, isKnownCloudShareUrl } from "./source-adapters.js";
-import { containsCyrillic, parseGameTranslations, localizeGameRow } from "./localization.js";
+import { needsSimplifiedChinese, parseGameTranslations, localizeGameRow } from "./localization.js";
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const MAX_IMPORT_BYTES = 1_000_000;
@@ -2345,7 +2345,14 @@ async function enrichMissingGameTranslations(env, limit = 1) {
     FROM games g
     WHERE g.status='published'
       AND EXISTS (SELECT 1 FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND gs.source_slug='byrut' AND s.enabled=1)
-      AND COALESCE(json_extract(g.localized_json,'$.done'),0) != 1
+      AND (
+        COALESCE(json_extract(g.localized_json,'$.done'),0) != 1
+        OR COALESCE(json_extract(g.localized_json,'$.version'),0) != 2
+      )
+      AND (
+        g.title GLOB '*[A-Za-z]*' OR g.title GLOB '*[А-Яа-яЁё]*'
+        OR g.description GLOB '*[A-Za-z]*' OR g.description GLOB '*[А-Яа-яЁё]*'
+      )
       AND (json_extract(g.localized_json,'$.retry_at') IS NULL OR datetime(json_extract(g.localized_json,'$.retry_at')) <= CURRENT_TIMESTAMP)
     ORDER BY g.id ASC
     LIMIT ?
@@ -2376,6 +2383,7 @@ async function enrichMissingGameTranslations(env, limit = 1) {
       if (!failed && translatedTags.length) localized.tags = translatedTags.concat(tagList.slice(8));
     }
     localized.done = !failed;
+    localized.version = 2;
     if (failed) localized.retry_at = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();
     else delete localized.retry_at;
     if (!foundRussian) localized.done = true;
