@@ -229,15 +229,28 @@ async function getGame(slug, env, ctx, request) {
   const rawTags = row.tags ? row.tags.split("|").filter(Boolean) : [];
   const localized = localizeGameRow(row, rawTags);
   const { localized_json, ...publicGame } = localized;
-  // Never block a detail-page view on serial fetches to third-party game sites.
-  // Scheduled metadata enrichment fills missing descriptions and covers in the background.
+  const sourceRow = await env.DB.prepare(`
+    SELECT gs.source_url, s.name, s.feed_hosts_json
+    FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug
+    WHERE gs.game_id=? AND gs.source_slug='byrut' AND s.enabled=1
+    ORDER BY gs.updated_at DESC LIMIT 1
+  `).bind(row.id).first();
+  const sourceUrl = sourceRow ? safeHttpsUrl(sourceRow.source_url, true) : null;
+  const sourcePageUrl = sourceUrl && hostAllowed(sourceUrl, parseJsonArray(sourceRow.feed_hosts_json)) &&
+    isLikelyDetailUrl("byrut", sourceUrl.href) ? sourceUrl.href : null;
   const response = json({
     ...publicGame,
     description: localized.description || "",
     instructions: localized.instructions || "",
+    description_original: localized.description_original || "",
+    instructions_original: localized.instructions_original || "",
+    translation_status: localized.translation_status,
+    source_page_url: sourcePageUrl,
+    source_page_name: sourcePageUrl ? "BYRUTOR" : "",
+    download_status: "not_verified",
+    downloads: [],
     cover: row.cover_url ? `/api/image/${row.id}` : null,
-    tags: localized.tags || [],
-
+    tags: localized.tags || []
   }, 200, { "cache-control": "public, max-age=120, stale-while-revalidate=300" });
   ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
   return response;
@@ -2274,7 +2287,7 @@ async function translateToSimplifiedChinese(value) {
   if (!input || !needsSimplifiedChinese(input)) return "";
   for (const endpoint of TRANSLATION_ENDPOINTS) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6500);
+    const timeout = setTimeout(() => controller.abort(), 2500);
     try {
       const response = await fetch(endpoint, {
         method: "POST",
@@ -2295,62 +2308,69 @@ async function translateToSimplifiedChinese(value) {
   return "";
 }
 
-async function enrichMissingGameTranslations(env, limit = 1) {
-  if (!env.DB) return { translated: 0 };
+async function enrichMissingGameTranslations(env, limit = 3) {
+  if (!env.DB) return { translated: 0, examined: 0 };
   const rows = await env.DB.prepare(`
     SELECT g.id, g.title, g.description, g.instructions, g.category,
-      COALESCE(g.localized_json,'{}') AS localized_json,
-      (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags
+      COALESCE(g.localized_json,'{}') AS localized_json
     FROM games g
     WHERE g.status='published'
-      AND EXISTS (SELECT 1 FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND gs.source_slug='byrut' AND s.enabled=1)
+      AND EXISTS (SELECT 1 FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug
+        WHERE gs.game_id=g.id AND gs.source_slug='byrut' AND s.enabled=1)
       AND (
         COALESCE(json_extract(g.localized_json,'$.done'),0) != 1
-        OR COALESCE(json_extract(g.localized_json,'$.version'),0) != 2
+        OR COALESCE(json_extract(g.localized_json,'$.version'),0) != 3
       )
       AND (
         g.title GLOB '*[A-Za-z]*' OR g.title GLOB '*[А-Яа-яЁё]*'
         OR g.description GLOB '*[A-Za-z]*' OR g.description GLOB '*[А-Яа-яЁё]*'
+        OR g.instructions GLOB '*[A-Za-z]*' OR g.instructions GLOB '*[А-Яа-яЁё]*'
+        OR g.category GLOB '*[A-Za-z]*' OR g.category GLOB '*[А-Яа-яЁё]*'
       )
       AND (json_extract(g.localized_json,'$.retry_at') IS NULL OR datetime(json_extract(g.localized_json,'$.retry_at')) <= CURRENT_TIMESTAMP)
     ORDER BY g.id ASC
     LIMIT ?
   `).bind(Math.max(1, Math.min(3, limit))).all();
   let translatedCount = 0;
+  let failedCount = 0;
   for (const row of (rows.results || [])) {
     const localized = parseGameTranslations(row.localized_json);
+    const fields = [
+      ["title", row.title, "original_title"],
+      ["description", row.description, "original_description"],
+      ["instructions", row.instructions, "original_instructions"],
+      ["category", row.category, "original_category"]
+    ];
+    // One translation request per game per cron tick keeps the batch bounded.
+    const candidate = fields.find(([key, value]) => needsSimplifiedChinese(value) && !localized[key]);
     let failed = false;
-    let foundRussian = false;
-    for (const [key, value] of [["title", row.title], ["description", row.description], ["instructions", row.instructions], ["category", row.category]]) {
-      if (!needsSimplifiedChinese(value) || localized[key]) continue;
-      foundRussian = true;
+    if (candidate) {
+      const [key, value, originalKey] = candidate;
       const result = await translateToSimplifiedChinese(value);
-      if (!result) { failed = true; break; }
-      localized[key] = result;
-      if (key === "title") localized.original_title = row.title;
-    }
-    if (!failed && row.tags) {
-      const tagList = row.tags.split("|").filter(Boolean);
-      const translatedTags = [];
-      for (const tag of tagList.slice(0, 8)) {
-        if (!needsSimplifiedChinese(tag)) { translatedTags.push(tag); continue; }
-        foundRussian = true;
-        const result = await translateToSimplifiedChinese(tag);
-        if (!result) { failed = true; break; }
-        translatedTags.push(result);
+      if (result) {
+        localized[key] = result;
+        localized[originalKey] = value;
+        translatedCount++;
+      } else {
+        failed = true;
+        failedCount++;
       }
-      if (!failed && translatedTags.length) localized.tags = translatedTags.concat(tagList.slice(8));
+    } else {
+      localized.done = true;
     }
-    localized.done = !failed;
-    localized.version = 2;
-    if (failed) localized.retry_at = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();
-    else delete localized.retry_at;
-    if (!foundRussian) localized.done = true;
+    localized.version = 3;
+    if (failed) {
+      localized.done = false;
+      localized.retry_at = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();
+    } else {
+      delete localized.retry_at;
+      const stillNeedsTranslation = fields.some(([key, value]) => needsSimplifiedChinese(value) && !localized[key]);
+      localized.done = !stillNeedsTranslation;
+    }
     await env.DB.prepare("UPDATE games SET localized_json=? WHERE id=?")
       .bind(JSON.stringify(localized), row.id).run();
-    if (!failed && foundRussian) translatedCount++;
   }
-  return { translated: translatedCount, examined: (rows.results || []).length };
+  return { translated: translatedCount, failed: failedCount, examined: (rows.results || []).length };
 }
 
 async function enrichMissingGameMetadata(env, limit = 2) {
@@ -2754,10 +2774,10 @@ export default {
             published_games: Number(counts?.published_games || 0),
             searchable_games: Number(counts?.searchable_games || 0),
             sources: Number(counts?.sources || 0),
-            enabled_sources: Number(counts?.enabled_sources || 0), version: "3.0.2" });
+            enabled_sources: Number(counts?.enabled_sources || 0), version: "3.0.3" });
         } catch (error) {
           console.error("Health/schema initialization failed:", error?.stack || error);
-          return json({ ok: false, database: true, schema: false, error: cleanString(error?.message || String(error), 500), version: "3.0.1" }, 500);
+          return json({ ok: false, database: true, schema: false, error: cleanString(error?.message || String(error), 500), version: "3.0.3" }, 500);
         }
       }
       if (url.pathname === "/api/steam/search" && request.method === "GET") return steamStoreSearch(request, env, ctx);
@@ -2788,6 +2808,29 @@ export default {
         const states = await env.DB.prepare("SELECT status,COUNT(*) AS total FROM game_metadata_state GROUP BY status").all();
         return json({ ...row, states: states.results || [] });
       }
+      if (url.pathname === "/api/translation/status" && request.method === "GET") {
+        await ensureCatalogSeed(request, env);
+        const row = await env.DB.prepare(`
+          SELECT COUNT(*) AS total,
+            SUM(CASE WHEN json_valid(g.localized_json) AND COALESCE(json_extract(g.localized_json,'$.title'),'')!='' THEN 1 ELSE 0 END) AS translated_title,
+            SUM(CASE WHEN json_valid(g.localized_json) AND COALESCE(json_extract(g.localized_json,'$.description'),'')!='' THEN 1 ELSE 0 END) AS translated_description,
+            SUM(CASE WHEN json_valid(g.localized_json) AND COALESCE(json_extract(g.localized_json,'$.instructions'),'')!='' THEN 1 ELSE 0 END) AS translated_instructions,
+            SUM(CASE WHEN json_valid(g.localized_json) AND COALESCE(json_extract(g.localized_json,'$.done'),0)=1 AND COALESCE(json_extract(g.localized_json,'$.version'),0)=3 THEN 1 ELSE 0 END) AS completed
+          FROM games g WHERE ${SEARCHABLE_GAME_WHERE}
+        `).first();
+        const total = Number(row?.total || 0);
+        const percent = (value) => total ? Math.round(Number(value || 0) * 1000 / total) / 10 : 0;
+        return json({
+          total,
+          translated_title: Number(row?.translated_title || 0),
+          translated_description: Number(row?.translated_description || 0),
+          translated_instructions: Number(row?.translated_instructions || 0),
+          completed: Number(row?.completed || 0),
+          title_coverage_percent: percent(row?.translated_title),
+          description_coverage_percent: percent(row?.translated_description),
+          instructions_coverage_percent: percent(row?.translated_instructions)
+        }, 200, { "cache-control": "no-store" });
+      }
       if (url.pathname === "/api/sources/status" && request.method === "GET") {
         await ensureCatalogSeed(request, env);
         const rows = await env.DB.prepare("SELECT s.slug, s.name, s.homepage, s.kind, s.enabled, CASE WHEN s.feed_url IS NOT NULL AND s.feed_format IS NOT NULL THEN 1 ELSE 0 END AS feed_configured, COUNT(DISTINCT CASE WHEN g.status='published' THEN gs.game_id END) AS game_count, MAX(gs.updated_at) AS last_game_updated, st.last_run_at, st.last_status, st.last_found, st.last_imported, st.last_discovered, st.last_error FROM sources s LEFT JOIN game_sources gs ON gs.source_slug=s.slug LEFT JOIN games g ON g.id=gs.game_id LEFT JOIN source_collection_stats st ON st.source_slug=s.slug WHERE s.slug='byrut' GROUP BY s.slug ORDER BY s.kind, s.name").all();
@@ -2810,7 +2853,7 @@ export default {
       await ensureCatalogSeed(seedRequest, env);
       await scheduleLiveCollection(env, ctx, { background: false });
       await enrichMissingGameMetadata(env, 2);
-      await enrichMissingGameTranslations(env, 1);
+      await enrichMissingGameTranslations(env, 3);
     })().catch((error) => {
       console.error("Scheduled collection dispatch failed:", error?.stack || error);
     }));
