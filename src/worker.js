@@ -1649,7 +1649,7 @@ async function parseHtmlCatalog(response, source, baseOverride) {
             const path = url ? url.pathname : "/";
             const ignored = /^(登录|注册|首页|更多|下一页|上一页|下载|播放|搜索)$/i.test(title);
             const commonListing = /\/(?:category|categories|tag|tags|author|search|page|feed|wp-json|wp-admin)(?:\/|$)/i.test(path) ||
-              /[?&](?:s|cat|category|paged|page)=/i.test(url.search);
+              (url && /[?&](?:s|cat|category|paged|page)=/i.test(url.search));
             const knownByrutCatalog = source.slug === "byrut" &&
               /^\/(?:adventure|shooter|fantasy|2d-games|early-access|rus-lang|games-with-a-gamepad|view-from-above|postroenie-kolody|boj|side-view)\/?$/i.test(path);
             const isCatalogListing = commonListing || knownByrutCatalog;
