@@ -1,6 +1,6 @@
 import WebSocket from "ws";
 
-const DEFAULT_WORKER_ORIGIN = "https://steam-game-hub.yishi20002228.workers.dev";
+const DEFAULT_WORKER_ORIGIN = "https://steam-game-hub.yishi20000228.workers.dev";
 const HOP_BY_HOP_HEADERS = [
   "connection",
   "keep-alive",
