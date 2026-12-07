@@ -1175,7 +1175,7 @@ const STARTER_GAMES = [
   { slug:"arcadia-geometrydash", title:"几何跳跃（本站版）", title_en:"Geometry Dash", description:"控制几何方块越过障碍，在节奏中完成关卡挑战。", instructions:"点击、触屏或按空格键跳跃；注意观察前方障碍。", category:"动作", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/geometrydash/index.html", embed_allowed:true, tags:["动作","节奏","平台跳跃","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] },
   { slug:"arcadia-aimtrainer", title:"反应力训练", title_en:"Aim Trainer", description:"练习快速发现目标并准确点击，提升反应和瞄准速度。", instructions:"用鼠标点击出现的目标；尽可能快速且准确地完成挑战。", category:"技巧", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/aimtrainer/index.html", embed_allowed:true, tags:["技巧","反应力","训练","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] },
   { slug:"arcadia-simon", title:"西蒙记忆", title_en:"Simon", description:"记住灯光和声音的出现顺序，并按相同顺序重复操作。", instructions:"观察并记住亮起的颜色顺序，再按相同顺序点击颜色按钮。", category:"益智", game_type:"online", source_slug:"sgh-arcade", play_url:"/arcade/simon/index.html", embed_allowed:true, tags:["益智","记忆","节奏","在线小游戏"], sources:[{slug:"sgh-arcade",source_url:"https://steam-game-hub.yishi20000228.workers.dev/arcade/"}] }
-];
+].filter(game => !['online','retro'].includes(game.game_type) && game.source_slug !== 'sgh-arcade');
 
 // Bump this only when source-config.json or STARTER_GAMES seed data must be re-applied.
 const CATALOG_SEED_VERSION = "2026-12-07-source-portals-direct-download-v3";
