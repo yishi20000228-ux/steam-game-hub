@@ -200,6 +200,8 @@ export function isKnownCloudShareUrl(sourceSlug, value) {
   try { url = new URL(value); } catch { return false; }
   if (url.protocol !== "https:") return false;
   const host = url.hostname.toLowerCase();
+  const allowedHosts = getSourceDownloadHosts(sourceSlug, [], []);
+  if (!allowedHosts.some((allowed) => host === allowed || host.endsWith("." + allowed))) return false;
   const known = COMMON_CLOUD_HOSTS.some((allowed) => host === allowed || host.endsWith("." + allowed));
   if (!known || url.pathname === "/") return false;
   if (/^(?:lanzou|lanzoui|lanzoux|lanzouw|lanzouj|lanzoub|lanzouy)\.com$/i.test(host)) return true;
