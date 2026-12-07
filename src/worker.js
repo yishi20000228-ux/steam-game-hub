@@ -72,27 +72,37 @@ function parseTags(value) {
 function inferGamePlatforms(item = {}, sourceSlug = "", catalogUrl = "") {
   const slug = cleanString(sourceSlug || item.source_slug, 50).toLowerCase();
   const urls = [catalogUrl, item.catalog_url, item.source_url, item.url, item.download_url, item.file_url, item.apk_url, item.file_hints,
-    ...(Array.isArray(item.downloads) ? item.downloads.flatMap(d => [d.url, d.file_url, d.file_name, d.filename, d.mime_type]) : []),
+    ...(Array.isArray(item.downloads) ? item.downloads.flatMap(d => [d.url, d.file_url, d.file_name, d.filename, d.mime_type, d.file_hints]) : []),
     item.file_name, item.filename, item.file_type, item.mime_type].filter(Boolean).map(String);
-  const text = [
+  const explicitPlatforms = [
     ...(Array.isArray(item.platforms) ? item.platforms : []), item.platform, item.platform_name,
-    item.target_platforms, item.system, item.category, ...(Array.isArray(item.tags) ? item.tags : []),
+    item.target_platforms, item.system
+  ].filter(Boolean).join(" ").toLowerCase();
+  const text = [
+    explicitPlatforms, item.category, ...(Array.isArray(item.tags) ? item.tags : []),
     item.description, item.title, item.package_name, item.android_package, item.manifest,
     item.archive_contents, item.inner_files, item.file_list, item.file_hints, ...urls
   ].filter(Boolean).join(" ").toLowerCase();
   const directAndroidFile = /\.(?:apk|xapk|apkm|apks|obb)(?:$|[?#\s])/i.test(urls.join(" "));
   const archiveHasAndroidPayload = /\.(?:zip|7z|rar)(?:$|[?#])/i.test(urls.join(" ")) &&
     /(?:\.apk(?:\b|$)|androidmanifest\.xml|lib\/(?:armeabi|arm64|x86)|\bobb\b|\bapks?\b)/i.test(text);
+  const mobileSignal = directAndroidFile || archiveHasAndroidPayload || slug === "vmos" ||
+    cleanString(item.source_kind, 20).toLowerCase() === "mobile" ||
+    (slug === "80joy" && /\/j2me\/?(?:\?|$)/i.test(urls.join(" "))) ||
+    (slug === "xkkgame" && /\/(?:category\/)?(?:mobile-games?|android-games?|mobile|android)(?:\/|\?|$)/i.test(urls.join(" "))) ||
+    /application\/vnd\.android\.package-archive/i.test(text) || Boolean(item.android_package) ||
+    /android|安卓|ios|iphone|ipad|j2me|java\s*me|手机游戏|手游|移动端|mobile game|\bgoogle play\b|\bapk\b|\bxapk\b|\bapkm\b|\bapks\b/.test(text);
   const platforms = new Set();
-  if (directAndroidFile || archiveHasAndroidPayload || slug === "vmos" ||
-      (slug === "80joy" && /\/j2me\/?(?:\?|$)/i.test(urls.join(" "))) ||
-      (slug === "xkkgame" && /\/(?:category\/)?(?:mobile-games?|android-games?|mobile|android)(?:\/|\?|$)/i.test(urls.join(" "))) ||
-      /application\/vnd\.android\.package-archive/i.test(text) || item.android_package) platforms.add("mobile");
-  if (/android|安卓|ios|iphone|ipad|j2me|java\s*me|手机游戏|手游|移动端|mobile game|\bgoogle play\b|\bapk\b|\bxapk\b|\bapkm\b|\bapks\b/.test(text)) platforms.add("mobile");
-  if (/windows|win32|win64|pc游戏|电脑游戏|steam deck|linux|macos/.test(text)) platforms.add("pc");
-  if (/browser|web game|网页游戏|在线游戏|h5游戏/.test(text) || ["poki","crazygames","cartoongames","fruit-ninja-web","slither","slowroads","play-cs","douyin-mini","board-games"].includes(slug)) platforms.add("browser");
-  if (slug === "80joy" && !platforms.has("mobile")) platforms.add("retro");
-  if (slug === "yikm" || slug === "emu666") platforms.add("retro");
+  if (mobileSignal) platforms.add("mobile");
+  const hasPcTerms = /windows|win32|win64|pc游戏|电脑游戏|steam deck|linux|macos/.test(text);
+  const explicitPc = /windows|win32|win64|\bpc\b|电脑游戏|steam deck|linux|macos/.test(explicitPlatforms);
+  // Avoid treating a mobile package as PC merely because its description mentions compatibility.
+  if (hasPcTerms && (!mobileSignal || explicitPc)) platforms.add("pc");
+  if (cleanString(item.source_kind, 20).toLowerCase() === "online" ||
+      /browser|web game|网页游戏|在线游戏|h5游戏/.test(text) ||
+      ["poki","crazygames","cartoongames","fruit-ninja-web","slither","slowroads","play-cs","douyin-mini","board-games"].includes(slug)) platforms.add("browser");
+  if (cleanString(item.source_kind, 20).toLowerCase() === "retro" ||
+      (slug === "80joy" && !platforms.has("mobile")) || slug === "yikm" || slug === "emu666") platforms.add("retro");
   if (!platforms.size) {
     if (item.game_type === "online") platforms.add("browser");
     else if (item.game_type === "retro") platforms.add("retro");
@@ -100,7 +110,6 @@ function inferGamePlatforms(item = {}, sourceSlug = "", catalogUrl = "") {
   }
   return [...platforms];
 }
-
 async function getSource(env, slug) {
   return env.DB.prepare("SELECT * FROM sources WHERE slug = ? AND enabled IN (0,1)").bind(slug).first();
 }
@@ -987,10 +996,15 @@ async function importGames(env, items) {
     if (!game) continue;
     const platforms = inferGamePlatforms(item, item.source_slug, item.catalog_url || item.source_url);
     const rawTags = Array.isArray(item.tags) ? item.tags : parseTags(item.tags);
-    const fileText = [item.file_name,item.filename,item.file_type,item.mime_type,item.download_url,item.file_url,item.apk_url,item.file_hints,...(Array.isArray(item.downloads)?item.downloads.flatMap(d=>[d.file_name,d.filename,d.mime_type,d.url,d.file_url]):[])].filter(Boolean).join(" ").toLowerCase();
+    const fileText = [item.file_name,item.filename,item.file_type,item.mime_type,item.download_url,item.file_url,item.apk_url,item.file_hints,item.archive_contents,item.inner_files,item.file_list,
+      ...(Array.isArray(item.downloads)?item.downloads.flatMap(d=>[d.file_name,d.filename,d.mime_type,d.url,d.file_url,d.file_hints,d.archive_contents]):[])].filter(Boolean).join(" ").toLowerCase();
     const fileTokens = fileText.split(/\s+/).map(value => value.split(/[?#]/)[0]);
     const formatTags = ["apk","xapk","apkm","apks","obb","zip","7z","rar","iso"].filter(ext => fileTokens.some(value => value.endsWith("." + ext))).map(ext => ext.toUpperCase());
+    if (/application\/vnd\.android\.package-archive/i.test(fileText) && !formatTags.includes("APK")) formatTags.push("APK");
     const tags = parseTags(platforms.includes("mobile") ? [...rawTags, "手机游戏", "Android", ...formatTags] : [...rawTags, ...formatTags]);
+    if (platforms.includes("mobile") && !platforms.includes("pc")) {
+      await env.DB.prepare("DELETE FROM game_platforms WHERE game_id=? AND platform='pc'").bind(game.id).run();
+    }
     for (const platform of platforms) {
       await env.DB.prepare("INSERT OR IGNORE INTO game_platforms(game_id,platform,source_slug) VALUES (?,?,?)")
         .bind(game.id, platform, cleanString(item.source_slug, 50).toLowerCase() || null).run();
@@ -2372,7 +2386,7 @@ async function collectFeeds(env, onlySourceSlug = null) {
         seenItemUrls.add(url);
         return true;
       }).slice(0, sourceImportLimit);
-      const normalized = items.slice(0, sourceImportLimit).map((item) => ({ ...item, source_slug: item.source_slug || source.slug,
+      const normalized = items.slice(0, sourceImportLimit).map((item) => ({ ...item, source_slug: item.source_slug || source.slug, source_kind: source.kind,
         sources: item.sources || [{ slug: source.slug, source_url: item.source_url || item.url || source.homepage }] }));
       const result = await importGames(env, normalized);
       collected += result.imported;
