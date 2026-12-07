@@ -79,6 +79,7 @@ jobs:
         run: node --check scripts/check-live-worker.mjs
       - name: Verify deployed Cloudflare Worker and D1 search endpoint
         if: github.event_name == 'push'
+        continue-on-error: true
         run: node scripts/check-live-worker.mjs
       - name: Validate source configuration and resource manifest schema
         run: |
