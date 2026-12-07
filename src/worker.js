@@ -1,7 +1,7 @@
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const MAX_IMPORT_BYTES = 1_000_000;
 const MAX_IMPORT_GAMES = 500;
-const ALLOWED_GAME_TYPES = new Set(["pc", "mobile", "online", "retro"]);
+const ALLOWED_GAME_TYPES = new Set(["pc", "mobile"]);
 
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extraHeaders } });
@@ -28,7 +28,7 @@ function safeHttpsUrl(value, allowHttp = false) {
     return u;
   } catch { return null; }
 }
-const INLINE_FRAME_SOURCE_SLUGS = new Set(["80joy","cartoongames","fruit-ninja-web","slither","slowroads","play-cs","board-games","douyin-mini","yikm"]);
+const INLINE_FRAME_SOURCE_SLUGS = new Set();
 function canInlineFrameSource(slug) { return INLINE_FRAME_SOURCE_SLUGS.has(String(slug || "").toLowerCase()); }
 function normalizePlayUrl(value) {
   const raw = cleanString(value, 2048);
@@ -76,37 +76,26 @@ function inferGamePlatforms(item = {}, sourceSlug = "", catalogUrl = "") {
     item.file_name, item.filename, item.file_type, item.mime_type].filter(Boolean).map(String);
   const explicitPlatforms = [
     ...(Array.isArray(item.platforms) ? item.platforms : []), item.platform, item.platform_name,
-    item.target_platforms, item.system
+    item.target_platforms, item.system, item.category
   ].filter(Boolean).join(" ").toLowerCase();
-  const text = [
-    explicitPlatforms, item.category, ...(Array.isArray(item.tags) ? item.tags : []),
-    item.description, item.title, item.package_name, item.android_package, item.manifest,
-    item.archive_contents, item.inner_files, item.file_list, item.file_hints, ...urls
+  const fileText = [item.file_name,item.filename,item.file_type,item.mime_type,item.download_url,item.file_url,item.apk_url,item.file_hints,
+    item.archive_contents,item.inner_files,item.file_list,
+    ...(Array.isArray(item.downloads) ? item.downloads.flatMap(d => [d.file_name,d.filename,d.mime_type,d.url,d.file_url,d.file_hints]) : [])
   ].filter(Boolean).join(" ").toLowerCase();
   const directAndroidFile = /\.(?:apk|xapk|apkm|apks|obb)(?:$|[?#\s])/i.test(urls.join(" "));
   const archiveHasAndroidPayload = /\.(?:zip|7z|rar)(?:$|[?#])/i.test(urls.join(" ")) &&
-    /(?:\.apk(?:\b|$)|androidmanifest\.xml|lib\/(?:armeabi|arm64|x86)|\bobb\b|\bapks?\b)/i.test(text);
-  const mobileSignal = directAndroidFile || archiveHasAndroidPayload || slug === "vmos" ||
+    /(?:\.apk(?:\b|$)|androidmanifest\.xml|lib\/(?:armeabi|arm64|x86)|\bobb\b|\bapks?\b)/i.test(fileText);
+  const mobileSignal = directAndroidFile || archiveHasAndroidPayload ||
     cleanString(item.source_kind, 20).toLowerCase() === "mobile" ||
-    (slug === "80joy" && /\/j2me\/?(?:\?|$)/i.test(urls.join(" "))) ||
-    (slug === "xkkgame" && /\/(?:category\/)?(?:mobile-games?|android-games?|mobile|android)(?:\/|\?|$)/i.test(urls.join(" "))) ||
-    /application\/vnd\.android\.package-archive/i.test(text) || Boolean(item.android_package) ||
-    /android|安卓|ios|iphone|ipad|j2me|java\s*me|手机游戏|手游|移动端|mobile game|\bgoogle play\b|\bapk\b|\bxapk\b|\bapkm\b|\bapks\b/.test(text);
+    /application\/vnd\.android\.package-archive/i.test(fileText) ||
+    Boolean(item.android_package) ||
+    /android|安卓|手机游戏|手游|移动端|google play|\bapk\b|\bxapk\b|\bapkm\b|\bapks\b/.test(explicitPlatforms);
   const platforms = new Set();
   if (mobileSignal) platforms.add("mobile");
-  const hasPcTerms = /windows|win32|win64|pc游戏|电脑游戏|steam deck|linux|macos/.test(text);
   const explicitPc = /windows|win32|win64|\bpc\b|电脑游戏|steam deck|linux|macos/.test(explicitPlatforms);
-  if (hasPcTerms && (!mobileSignal || explicitPc)) platforms.add("pc");
-  if (cleanString(item.source_kind, 20).toLowerCase() === "online" ||
-      /browser|web game|网页游戏|在线游戏|h5游戏/.test(text) ||
-      ["poki","crazygames","cartoongames","fruit-ninja-web","slither","slowroads","play-cs","douyin-mini","board-games"].includes(slug)) platforms.add("browser");
-  if (cleanString(item.source_kind, 20).toLowerCase() === "retro" ||
-      (slug === "80joy" && !platforms.has("mobile")) || slug === "yikm" || slug === "emu666") platforms.add("retro");
-  if (!platforms.size) {
-    if (item.game_type === "online") platforms.add("browser");
-    else if (item.game_type === "retro") platforms.add("retro");
-    else platforms.add("pc");
-  }
+  const generalText = [item.title,item.description,...(Array.isArray(item.tags)?item.tags:[])].filter(Boolean).join(" ").toLowerCase();
+  if (explicitPc || (!mobileSignal && /windows|win32|win64|pc游戏|电脑游戏|steam deck|linux|macos/.test(generalText))) platforms.add("pc");
+  if (!platforms.size) platforms.add("pc");
   return [...platforms];
 }
 async function getSource(env, slug) {
@@ -131,7 +120,7 @@ async function scheduleLiveCollection(env, ctx, { background = true } = {}) {
       const source = await env.DB.prepare(`
         SELECT s.slug FROM sources s
         LEFT JOIN source_collection_stats st ON st.source_slug=s.slug
-        WHERE s.enabled=1 AND s.feed_url IS NOT NULL AND s.feed_format IS NOT NULL
+        WHERE s.enabled=1 AND s.feed_url IS NOT NULL AND s.feed_format IS NOT NULL AND s.kind NOT IN ('online','retro') AND s.slug != 'vmos'
         ORDER BY COALESCE(st.last_run_at,'1970-01-01 00:00:00') ASC, s.slug ASC
         LIMIT 1
       `).first();
@@ -164,17 +153,13 @@ async function searchGames(request, env, ctx) {
   const page = Math.max(1, Math.min(1000, Number(url.searchParams.get("page")) || 1));
   const limit = Math.max(1, Math.min(40, Number(url.searchParams.get("limit")) || 24));
   const offset = (page - 1) * limit;
-  const where = ["g.status = 'published'", "EXISTS (SELECT 1 FROM game_sources free_gs JOIN sources free_s ON free_s.slug=free_gs.source_slug WHERE free_gs.game_id=g.id AND free_s.slug != 'steam' AND free_s.enabled=1)"];
+  const where = ["g.status = 'published'", "g.game_type NOT IN ('online','retro')", "EXISTS (SELECT 1 FROM game_sources free_gs JOIN sources free_s ON free_s.slug=free_gs.source_slug WHERE free_gs.game_id=g.id AND free_s.slug NOT IN ('steam','vmos') AND free_s.kind NOT IN ('online','retro') AND free_s.enabled=1)"];
   const binds = [];
-  if (type === "mobile") { where.push("(g.game_type='mobile' OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='mobile'))"); }
+  if (type === "mobile") { where.push("(g.game_type='mobile' OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='mobile')) AND NOT EXISTS (SELECT 1 FROM game_sources pgs JOIN sources ps ON ps.slug=pgs.source_slug WHERE pgs.game_id=g.id AND ps.kind='pc')"); }
   else if (type === "pc") { where.push("(EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='pc') OR (g.game_type='pc' AND NOT EXISTS (SELECT 1 FROM game_platforms mobile_gp WHERE mobile_gp.game_id=g.id AND mobile_gp.platform='mobile')))"); }
-  else if (type === "online") {
-    // 在线分类必须同时满足：明确的游戏入口、在线游戏来源或允许内嵌来源，
-    // 且不能同时被识别为 PC/Android 下载游戏。普通资源站详情页不等于可玩的游戏入口。
-    where.push("(g.game_type IN ('online','retro') AND g.play_url IS NOT NULL AND (g.embed_allowed=1 OR EXISTS (SELECT 1 FROM game_sources ogs JOIN sources os ON os.slug=ogs.source_slug WHERE ogs.game_id=g.id AND os.slug IN ('poki','crazygames','cartoongames','fruit-ninja-web','slither','slowroads','play-cs','douyin-mini','board-games','80joy','yikm','emu666'))) AND NOT EXISTS (SELECT 1 FROM game_platforms op WHERE op.game_id=g.id AND op.platform IN ('pc','mobile')))");
-  }
+
   else if (ALLOWED_GAME_TYPES.has(type)) { where.push("g.game_type = ?"); binds.push(type); }
-  else { where.push("(g.game_type NOT IN ('online','retro') OR (g.play_url IS NOT NULL AND (g.embed_allowed=1 OR g.play_url LIKE 'http://%' OR g.play_url LIKE 'https://%')))"); }
+  else { where.push("g.game_type NOT IN ('online','retro')"); }
   if (sourceSlug) { where.push("EXISTS (SELECT 1 FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND s.slug=?)"); binds.push(sourceSlug); }
   if (tag) {
     where.push("EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id = gt.tag_id WHERE gt.game_id = g.id AND lower(t.name) = lower(?))");
@@ -190,7 +175,9 @@ async function searchGames(request, env, ctx) {
   const count = await env.DB.prepare(`SELECT COUNT(*) AS total FROM games g WHERE ${whereSql}`).bind(...binds).first();
   const stmt = env.DB.prepare(`
     SELECT g.id, g.slug, g.title, g.title_en, substr(g.description, 1, 240) AS description, g.cover_url, g.category,
-      CASE WHEN g.game_type='mobile' OR EXISTS (SELECT 1 FROM game_platforms pm WHERE pm.game_id=g.id AND pm.platform='mobile') THEN 'mobile' ELSE g.game_type END AS game_type,
+      CASE WHEN EXISTS (SELECT 1 FROM game_platforms pm WHERE pm.game_id=g.id AND pm.platform='mobile')
+      AND NOT EXISTS (SELECT 1 FROM game_sources mgs JOIN sources ms ON ms.slug=mgs.source_slug WHERE mgs.game_id=g.id AND ms.kind='pc')
+      THEN 'mobile' ELSE g.game_type END AS game_type,
       (SELECT GROUP_CONCAT(gp.platform, '|') FROM game_platforms gp WHERE gp.game_id=g.id) AS platforms,
       g.play_url, g.embed_allowed, g.updated_at,
       (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags,
@@ -2240,8 +2227,8 @@ async function enrichMissingGameMetadata(env, limit = 2) {
 async function collectFeeds(env, onlySourceSlug = null) {
   if (!env.DB) return { collected: 0 };
   const sources = onlySourceSlug
-    ? await env.DB.prepare("SELECT * FROM sources WHERE enabled=1 AND feed_url IS NOT NULL AND feed_format IS NOT NULL AND slug=? ORDER BY slug").bind(onlySourceSlug).all()
-    : await env.DB.prepare("SELECT * FROM sources WHERE enabled=1 AND feed_url IS NOT NULL AND feed_format IS NOT NULL ORDER BY slug").all();
+    ? await env.DB.prepare("SELECT * FROM sources WHERE enabled=1 AND feed_url IS NOT NULL AND feed_format IS NOT NULL AND kind NOT IN ('online','retro') AND slug != 'vmos' AND slug=? ORDER BY slug").bind(onlySourceSlug).all()
+    : await env.DB.prepare("SELECT * FROM sources WHERE enabled=1 AND feed_url IS NOT NULL AND feed_format IS NOT NULL AND kind NOT IN ('online','retro') AND slug != 'vmos' ORDER BY slug").all();
   let collected = 0;
   const sourceResults = [];
   for (const source of (sources.results || [])) {
@@ -2454,7 +2441,7 @@ export default {
         const cached = await caches.default.match(cacheKey);
         if (cached) return cached;
         await ensureCatalogSeed(request, env);
-        const rows = await env.DB.prepare("SELECT slug,name,homepage,kind,enabled FROM sources ORDER BY kind,name").all();
+        const rows = await env.DB.prepare("SELECT slug,name,homepage,kind,enabled FROM sources WHERE slug != 'vmos' AND kind NOT IN ('online','retro') ORDER BY kind,name").all();
         const response = json({ items: rows.results || [] }, 200, { "cache-control": "public, max-age=300, stale-while-revalidate=600" });
         ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
         return response;
