@@ -14,14 +14,14 @@ test("game search SELECT has no dangling comma before FROM", () => {
   assert.match(match[1], /AS tags\s+FROM\s+games\s+g/i);
 });
 
-test("search and health share the same active BYRUTOR detail-page filter", () => {
+test("search includes every published PC/mobile game with an active validated BYRUTOR source record", () => {
   assert.match(worker, /const SEARCHABLE_GAME_WHERE = .*eligible_s\.slug='byrut'.*eligible_s\.enabled=1/s);
+  assert.doesNotMatch(worker.match(/const SEARCHABLE_GAME_WHERE = ([^\n]+)/)[1], /source_url.*LIKE|LIKE.*source_url/i);
   assert.match(worker, /const where = \[SEARCHABLE_GAME_WHERE\]/);
   assert.match(worker, /searchable_games:\s*Number\(counts\?\.searchable_games/);
   assert.match(worker, /database_games:\s*Number\(counts\?\.database_games/);
-  assert.match(worker, /isLikelyDetailUrl\(source\.slug,u\.href\)/);
-  assert.match(worker, /isLikelyDetailUrl\(source\.slug, url\.href\)/);
   assert.match(worker, /!isLikelyDetailUrl\("byrut", sourceUrl\.href\)\) continue/);
+  assert.match(worker, /version: "3\.0\.5"/);
 });
 
 test("Steam remains a single direct external store entry", () => {
