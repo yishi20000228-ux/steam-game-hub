@@ -2327,6 +2327,8 @@ async function enrichMissingGameTranslations(env, limit = 3) {
         OR g.description GLOB '*[A-Za-z]*' OR g.description GLOB '*[А-Яа-яЁё]*'
         OR g.instructions GLOB '*[A-Za-z]*' OR g.instructions GLOB '*[А-Яа-яЁё]*'
         OR g.category GLOB '*[A-Za-z]*' OR g.category GLOB '*[А-Яа-яЁё]*'
+        OR EXISTS (SELECT 1 FROM game_tags pending_gt JOIN tags pending_t ON pending_t.id=pending_gt.tag_id
+          WHERE pending_gt.game_id=g.id AND (pending_t.name GLOB '*[A-Za-z]*' OR pending_t.name GLOB '*[А-Яа-яЁё]*'))
       )
       AND (json_extract(g.localized_json,'$.retry_at') IS NULL OR datetime(json_extract(g.localized_json,'$.retry_at')) <= CURRENT_TIMESTAMP)
     ORDER BY g.id ASC
