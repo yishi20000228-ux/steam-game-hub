@@ -60,15 +60,6 @@
       const translationNotice = game.translation_status === "pending"
         ? '<p class="detail-translation-pending">简体中文资料仍在补全，部分内容暂时显示原文。</p>'
         : "";
-      const sourceEntry = game.source_page_url
-        ? `<section class="detail-content-panel detail-source-panel">
-            <div class="detail-section-heading"><div><span>ORIGINAL SOURCE</span><h2>来源页面</h2></div></div>
-            <a class="detail-source-entry" href="${esc(game.source_page_url)}" target="_blank" rel="noopener noreferrer">查看 BYRUTOR 来源页面 ↗</a>
-            <p class="detail-source-warning">第三方页面及其文件由来源网站提供。本站不托管、不验证其文件安全，也不提供未经核实的下载直链。请优先使用游戏发行商的正版渠道。</p>
-            <p class="detail-download-empty">暂未找到可验证的授权下载入口。</p>
-          </section>`
-        : '<section class="detail-content-panel detail-source-panel"><h2>来源页面</h2><p class="detail-download-empty">暂未找到可验证的来源页面或授权下载入口。</p></section>';
-
       root.innerHTML = `
         <section class="detail-hero">
           <div class="detail-hero-glow"></div>
@@ -99,7 +90,6 @@
               ${instructions}
               ${originalInstructions}
             </section>
-            ${sourceEntry}
           </div>
 
         </div>
