@@ -56,10 +56,13 @@
     const checksum = /^[a-f0-9]{64}$/i.test(String(download.sha256 || ""))
       ? `<small class="resource-checksum">SHA-256：${esc(download.sha256)}</small>`
       : "";
+    const isCloud = download.download_type === "cloud";
+    const kindLabel = isCloud ? "已授权网盘分享链接" : "已授权文件直链";
+    const actionLabel = isCloud ? "打开网盘分享 ↗" : "浏览器直连下载 ↓";
     return `<article class="source-route-card authorized-card">
       <div class="source-route-mark verified-mark">✓</div>
-      <div class="source-route-copy"><strong>${esc(download.source_name)}</strong><span>${esc(download.file_name)}</span><small>已授权文件 · ${esc(metadata || "文件信息由来源提供")}</small>${checksum}</div>
-      <div class="source-route-actions"><a class="route-action primary" href="${esc(download.direct_url)}" target="_blank" rel="noopener noreferrer">浏览器直连下载 ↓</a></div>
+      <div class="source-route-copy"><strong>${esc(download.source_name)}</strong><span>${esc(download.file_name)}</span><small>${kindLabel} · ${esc(metadata || "文件信息由来源提供")}</small>${checksum}</div>
+      <div class="source-route-actions"><a class="route-action primary" href="${esc(download.direct_url)}" target="_blank" rel="noopener noreferrer">${actionLabel}</a></div>
     </article>`;
   };
   const empty = (message) => `<div class="route-empty-state">${esc(message)}</div>`;
@@ -105,7 +108,7 @@
       const heroAction = primarySource
         ? `<a class="detail-hero-cta" href="${esc(primarySource.source_url)}" target="_blank" rel="noopener noreferrer">打开该游戏详情页 ↗</a>`
         : (authorized[0]
-          ? `<a class="detail-hero-cta" href="${esc(authorized[0].direct_url)}" target="_blank" rel="noopener noreferrer">浏览器直连下载游戏 ↓</a>`
+          ? `<a class="detail-hero-cta" href="${esc(authorized[0].direct_url)}" target="_blank" rel="noopener noreferrer">${authorized[0].download_type === "cloud" ? "打开网盘分享 ↗" : "浏览器直连下载游戏 ↓"}</a>`
           : '<a class="detail-hero-cta muted" href="#routes">暂无游戏专属下载页</a>');
       const description = game.description
         ? `<p>${esc(game.description)}</p>`

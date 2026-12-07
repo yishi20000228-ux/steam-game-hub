@@ -1,3 +1,5 @@
+import { buildSourceCatalogUrls, buildSourceSitemapUrls, getSourceAdapterSelectors, isCatalogListingUrl, isLikelyDetailUrl, sourceAllowsDownloadLinks, getSourceDownloadHosts, isKnownCloudShareUrl } from "./source-adapters.js";
+
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const MAX_IMPORT_BYTES = 1_000_000;
 const MAX_IMPORT_GAMES = 500;
@@ -241,7 +243,7 @@ async function getGame(slug, env, ctx, request) {
   const [platformRows, sourceRows, downloadRows] = await Promise.all([
     env.DB.prepare("SELECT gp.platform FROM game_platforms gp WHERE gp.game_id=? AND NOT (gp.platform='mobile' AND EXISTS (SELECT 1 FROM game_sources pgs JOIN sources ps ON ps.slug=pgs.source_slug WHERE pgs.game_id=gp.game_id AND ps.kind='pc'))").bind(row.id).all(),
     env.DB.prepare(`SELECT s.name, s.slug, s.kind, s.homepage, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1 ORDER BY s.name`).bind(row.id).all(),
-    env.DB.prepare(`SELECT d.id, d.upstream_url, d.file_name, d.mime_type, d.size_bytes, d.version, d.platform, d.architecture, d.sha256, d.package_name, s.name AS source_name, s.download_hosts_json FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all()
+    env.DB.prepare(`SELECT d.id, d.upstream_url, d.file_name, d.mime_type, d.size_bytes, d.version, d.platform, d.architecture, d.sha256, d.package_name, s.name AS source_name, s.slug AS source_slug, s.feed_hosts_json, s.download_hosts_json FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all()
   ]);
   const platforms = (platformRows.results || []).map((entry) => entry.platform);
   if (platforms.includes("mobile")) row.game_type = "mobile";
@@ -256,10 +258,11 @@ async function getGame(slug, env, ctx, request) {
     sources: sourceRows.results || [],
     downloads: (downloadRows.results || []).map((download) => {
       const target = safeHttpsUrl(download.upstream_url);
-      const allowedHosts = parseJsonArray(download.download_hosts_json);
+      const allowedHosts = getSourceDownloadHosts(download.source_slug, parseJsonArray(download.feed_hosts_json), parseJsonArray(download.download_hosts_json));
       const directUrl = target && hostAllowed(target, allowedHosts) ? target.href : null;
-      const { upstream_url, download_hosts_json, ...publicDownload } = download;
-      return { ...publicDownload, direct_url: directUrl };
+      const downloadType = target && isKnownCloudShareUrl(download.source_slug, target.href) ? "cloud" : "direct";
+      const { upstream_url, download_hosts_json, feed_hosts_json, source_slug, ...publicDownload } = download;
+      return { ...publicDownload, direct_url: directUrl, download_type: downloadType };
     }).filter((download) => download.direct_url)
   }, 200, { "cache-control": "public, max-age=120, stale-while-revalidate=300" });
   ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
@@ -325,14 +328,15 @@ async function imageProxy(id, env, ctx) {
 
 async function downloadProxy(request, id, env) {
   const row = await env.DB.prepare(`
-    SELECT d.*, s.download_hosts_json, s.request_referer, s.homepage
+    SELECT d.*, s.slug AS source_slug, s.feed_hosts_json, s.download_hosts_json, s.request_referer, s.homepage
     FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug
     WHERE d.id=? AND d.status='active' AND d.is_authorized=1
   `).bind(id).first();
   if (!row) return json({ error: "下载资源不存在或未标记为已授权" }, 404);
   const target = safeHttpsUrl(row.upstream_url);
-  const hosts = parseJsonArray(row.download_hosts_json);
+  const hosts = getSourceDownloadHosts(row.source_slug, parseJsonArray(row.feed_hosts_json), parseJsonArray(row.download_hosts_json));
   if (!target || !hostAllowed(target, hosts)) return json({ error: "下载源不在授权主机白名单中" }, 403);
+  if (isKnownCloudShareUrl(row.source_slug, target.href)) return Response.redirect(target.href, 302);
 
   const headers = new Headers({ "Accept": "*/*" });
   const range = request.headers.get("Range");
@@ -1028,8 +1032,8 @@ async function importGames(env, items) {
       const sourceSlug = cleanString(download.source_slug || item.source_slug, 50).toLowerCase();
       const source = await getSource(env, sourceSlug);
       const upstreamUrl = safeHttpsUrl(download.url);
-      const allowedHosts = source ? parseJsonArray(source.download_hosts_json) : [];
-      if (!source || !upstreamUrl || !hostAllowed(upstreamUrl, allowedHosts)) { skippedDownloads++; continue; }
+      const allowedHosts = source ? getSourceDownloadHosts(sourceSlug, parseJsonArray(source.feed_hosts_json), parseJsonArray(source.download_hosts_json)) : [];
+      if (!source || !sourceAllowsDownloadLinks(sourceSlug, source.download_links_authorized) || !upstreamUrl || !hostAllowed(upstreamUrl, allowedHosts)) { skippedDownloads++; continue; }
       let gameSourceId = gameSourceIds.get(sourceSlug);
       if (!gameSourceId) {
         await env.DB.prepare(`INSERT INTO game_sources(game_id,source_slug,source_url) VALUES (?,?,?) ON CONFLICT(source_slug,source_url) DO UPDATE SET game_id=excluded.game_id`)
@@ -1404,7 +1408,7 @@ function parseJsonCatalog(body, source, base) {
     const isDownloadAsset = /\.(?:apk|xapk|apkm|apks|obb|zip|7z|rar|iso|exe|msi|dmg|pkg)(?:$|\.)/i.test(rawPath);
     if(title.length>=2&&raw&&!isDownloadAsset){
       const u=safeHttpsUrl(absoluteUrl(raw,base),true);
-      if(u&&hostAllowed(u,hosts)&&u.pathname!=="/"&&!/^(首页|home|登录|注册|更多|搜索|分类|游戏大全|下载|播放|下一页|上一页)$/i.test(title)){
+      if(u&&hostAllowed(u,hosts)&&u.pathname!=="/"&&!isCatalogListingUrl(source.slug,u.href)&&!/(首页|home|登录|注册|更多|搜索|分类|游戏大全|下载|播放|下一页|上一页)/i.test(title)){
         const img=get(v,imageKeys) || embeddedImage;
         const description = get(v,descKeys) || String(renderedExcerpt).replace(/<[^>]*>/g," ");
         const instructions = get(v,instructionKeys).replace(/<[^>]*>/g, " ").trim();
@@ -1419,7 +1423,7 @@ function parseJsonCatalog(body, source, base) {
         const architecture = get(v,architectureKeys);
         const hashValue = get(v,hashKeys).replace(/^sha256[:\s]*/i, "").trim();
         const sha256 = /^[a-f0-9]{64}$/i.test(hashValue) ? hashValue.toLowerCase() : "";
-        const downloadHosts = parseJsonArray(source.download_hosts_json);
+        const downloadHosts = getSourceDownloadHosts(source.slug, hosts, parseJsonArray(source.download_hosts_json));
         const downloadEntries = [
           ...(Array.isArray(v.downloads) ? v.downloads : (v.downloads ? [v.downloads] : [])),
           ...(Array.isArray(v.files) ? v.files : (v.files ? [v.files] : [])),
@@ -1453,10 +1457,11 @@ function parseJsonCatalog(body, source, base) {
           const rawUrl = typeof entry === "string" ? entry : get(entry, ["url","download_url","downloadUrl","file_url","fileUrl","apk_url","apkUrl","href","link"]);
           if (!rawUrl) continue;
           const fileUrl = safeHttpsUrl(absoluteUrl(rawUrl, base));
-          if (!fileUrl || !source.download_links_authorized || !hostAllowed(fileUrl, downloadHosts)) continue;
+          if (!fileUrl || !sourceAllowsDownloadLinks(source.slug, source.download_links_authorized) || !hostAllowed(fileUrl, downloadHosts)) continue;
           let inferredName = fileUrl.pathname.split("/").filter(Boolean).pop() || (title + ".zip");
           try { inferredName = decodeURIComponent(inferredName); } catch {}
-          const entryName = (typeof entry === "object" ? get(entry, fileNameKeys) : "") || fileName;
+          const isCloudShare = isKnownCloudShareUrl(source.slug, fileUrl.href);
+          const entryName = (typeof entry === "object" ? get(entry, fileNameKeys) : "") || fileName || (isCloudShare ? "网盘分享链接" : "");
           const entryMime = (typeof entry === "object" ? get(entry, mimeKeys) : "") || mimeType;
           const entrySize = typeof entry === "object" ? sizeBytes(get(entry, sizeKeys)) : null;
           const entryVersion = typeof entry === "object" ? get(entry, versionKeys) : "";
@@ -1468,7 +1473,7 @@ function parseJsonCatalog(body, source, base) {
             source_slug: source.slug,
             url: fileUrl.href,
             file_name: safeFilename(entryName || inferredName),
-            mime_type: cleanString(entryMime || mimeType, 100) || "application/octet-stream",
+            mime_type: isCloudShare ? "text/html" : (cleanString(entryMime || mimeType, 100) || "application/octet-stream"),
             size_bytes: entrySize || sizeBytes(get(v, sizeKeys)),
             version: cleanString(entryVersion || version, 64),
             platform: cleanString(entryPlatform || assetPlatform, 32),
@@ -1497,11 +1502,13 @@ async function discoverJsonApiUrls(html, base, hosts) {
     const url = safeHttpsUrl(absoluteUrl(value, base));
     if (!url || !hostAllowed(url, hosts)) return;
     if (/[.](?:js|css|png|jpe?g|webp|svg|woff2?)(?:$|[?])/i.test(url.pathname)) return;
-    if (/[/]api[/]|[/]graphql(?:[/]|$)|[/]wp-json[/]|[/]ajax[/]|[.]json(?:$|[?])/i.test(url.pathname)) candidates.add(url.href);
+    if (/[/]api[/]|[/]graphql(?:[/]|$)|[/]wp-json[/]|[/]ajax[/]|[.]json(?:$|[?])/i.test(url.pathname) ||
+        /[.]php$/i.test(url.pathname) && /(?:action|act|do|route|module|api|type|task|op)=/i.test(url.search) ||
+        /(?:action|act|do|route|module|api|task|op)=/i.test(url.search)) candidates.add(url.href);
   };
   let scriptsRead = 0;
   for (const match of String(html).matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi)) {
-    if (scriptsRead >= 3 || candidates.size >= 6) break;
+    if (scriptsRead >= 5 || candidates.size >= 10) break;
     const scriptUrl = safeHttpsUrl(absoluteUrl(match[1], base));
     if (!scriptUrl || !hostAllowed(scriptUrl, hosts)) continue;
     scriptsRead++;
@@ -1516,7 +1523,7 @@ async function discoverJsonApiUrls(html, base, hosts) {
     } catch {}
   }
   for (const m of String(html).matchAll(/["']((?:https?:)?[/][/][^"'\s]+|[/][^"'\s]{1,240})["']/g)) add(m[1]);
-  return [...candidates].slice(0, 6);
+  return [...candidates].slice(0, 10);
 }
 // Discover WordPress REST post types without assuming the site's theme or HTML card markup.
 async function discoverWordPressApiUrls(source, base, hosts) {
@@ -1544,6 +1551,130 @@ async function discoverWordPressApiUrls(source, base, hosts) {
     console.warn("WordPress REST discovery failed:", source.slug, error?.message || error);
     return [];
   }
+}
+
+async function parseAdapterCardCatalog(response, source, base) {
+  const selectors = getSourceAdapterSelectors(source.slug);
+  if (!selectors?.card) return [];
+  const hosts = parseJsonArray(source.feed_hosts_json);
+  const imageHosts = parseJsonArray(source.image_hosts_json);
+  const records = [];
+  const cardStack = [];
+  const headingStack = [];
+  const descriptionStack = [];
+  let activeAnchor = null;
+  const currentCard = () => cardStack[cardStack.length - 1] || null;
+  const ignoredTitle = /^(首页|home|登录|注册|搜索|更多|下一页|上一页|下载|播放|分类|游戏大全|最新|热门|全部|cover|thumbnail|poster|logo|封面|缩略图|图标|查看详情)$/i;
+  const readImage = (element) => element.getAttribute("data-src") ||
+    element.getAttribute("data-original") || element.getAttribute("data-lazy-src") ||
+    element.getAttribute("data-echo") || element.getAttribute("src") || "";
+  const rewriter = new HTMLRewriter()
+    .on(selectors.card, {
+      element(element) {
+        const record = { title: "", description: "", cover_url: "", source_url: "", tags: [] };
+        cardStack.push(record);
+        element.onEndTag(() => {
+          const index = cardStack.lastIndexOf(record);
+          if (index >= 0) cardStack.splice(index, 1);
+          const title = cleanString(record.title, 200);
+          const url = safeHttpsUrl(record.source_url, true);
+          if (title.length < 2 || ignoredTitle.test(title) || !url ||
+              !hostAllowed(url, hosts) ||
+              !isLikelyDetailUrl(source.slug, url.href, { fromCard: true })) return;
+          records.push({
+            title,
+            description: cleanString(record.description, 1200),
+            cover_url: record.cover_url || null,
+            category: source.kind === "mobile" ? "手机游戏" : "未分类",
+            game_type: source.kind === "mobile" ? "mobile" : "pc",
+            source_slug: source.slug,
+            source_url: url.href,
+            tags: [],
+            downloads: []
+          });
+        });
+      }
+    })
+    .on("a[href],a[data-href]", {
+      element(element) {
+        const card = currentCard();
+        if (!card) return;
+        const rawHref = element.getAttribute("href") || element.getAttribute("data-href") ||
+          element.getAttribute("data-url") || "";
+        const anchor = {
+          card,
+          href: absoluteUrl(rawHref, base),
+          title: cleanString(element.getAttribute("title") || element.getAttribute("aria-label") ||
+            element.getAttribute("data-title") || "", 200),
+          text: ""
+        };
+        activeAnchor = anchor;
+        element.onEndTag(() => {
+          if (activeAnchor === anchor) activeAnchor = null;
+          const url = safeHttpsUrl(anchor.href, true);
+          if (!url || !hostAllowed(url, hosts) ||
+              !isLikelyDetailUrl(source.slug, url.href, { fromCard: true })) return;
+          if (!anchor.card.source_url) anchor.card.source_url = url.href;
+          const candidateTitle = cleanString(anchor.title || anchor.text, 200);
+          if (!anchor.card.title && candidateTitle && !ignoredTitle.test(candidateTitle)) anchor.card.title = candidateTitle;
+        });
+      },
+      text(chunk) { if (activeAnchor) activeAnchor.text += chunk.text; }
+    })
+    .on("img", {
+      element(element) {
+        const card = currentCard();
+        if (!card) return;
+        const raw = readImage(element);
+        const image = raw ? safeHttpsUrl(absoluteUrl(raw, base), true) : null;
+        if (image && hostAllowed(image, imageHosts) && !card.cover_url) card.cover_url = image.href;
+        const altTitle = cleanString(element.getAttribute("alt") || "", 200);
+        if (!card.title && altTitle && !ignoredTitle.test(altTitle)) card.title = altTitle;
+      }
+    })
+    .on("h1,h2,h3,h4", {
+      element(element) {
+        const card = currentCard();
+        if (!card) return;
+        const state = { card, text: "" };
+        headingStack.push(state);
+        element.onEndTag(() => {
+          const index = headingStack.lastIndexOf(state);
+          if (index >= 0) headingStack.splice(index, 1);
+          if (!state.card.title && state.text) state.card.title = cleanString(state.text, 200);
+        });
+      },
+      text(chunk) {
+        const state = headingStack[headingStack.length - 1];
+        if (state) state.text += chunk.text;
+      }
+    });
+  if (selectors.description) {
+    rewriter.on(selectors.description, {
+      element(element) {
+        const card = currentCard();
+        if (!card) return;
+        const state = { card, text: "" };
+        descriptionStack.push(state);
+        element.onEndTag(() => {
+          const index = descriptionStack.lastIndexOf(state);
+          if (index >= 0) descriptionStack.splice(index, 1);
+          if (!state.card.description && state.text) state.card.description = cleanString(state.text, 1200);
+        });
+      },
+      text(chunk) {
+        const state = descriptionStack[descriptionStack.length - 1];
+        if (state) state.text += chunk.text;
+      }
+    });
+  }
+  await rewriter.transform(response).text();
+  const seen = new Set();
+  return records.filter((record) => {
+    if (seen.has(record.source_url)) return false;
+    seen.add(record.source_url);
+    return true;
+  }).slice(0, 100);
 }
 
 async function parseHtmlCatalog(response, source, baseOverride) {
@@ -1631,6 +1762,9 @@ async function parseHtmlCatalog(response, source, baseOverride) {
     }).slice(0, 100);
   }
 
+  const adapterItems = await parseAdapterCardCatalog(response.clone(), source, base);
+  if (adapterItems.length) return adapterItems;
+
   // 通用模式：不需要每个站先手写 CSS 选择器。抽取目录中带封面图的游戏链接，
   // 或者具有明确标题和详情路径的链接；绝不把普通链接猜成下载直链。
   if (!cardSelector || !titleSelector) {
@@ -1648,14 +1782,15 @@ async function parseHtmlCatalog(response, source, baseOverride) {
             const url = safeHttpsUrl(current.source_url, true);
             const path = url ? url.pathname : "/";
             const ignored = /^(登录|注册|首页|更多|下一页|上一页|下载|播放|搜索)$/i.test(title);
-            const isCatalogListing = /\/(?:category|tag|author|search|page|feed)(?:\/|$)/i.test(path) ||
-              /[?&](?:s|cat|category|paged|page)=/i.test(url.search);
             const isVerifiedPlayCsDetail = source.slug === "play-cs" &&
               /^\/download\/en\/(?:cs-1-6|zombie-mod|half-life)\/?$/i.test(path);
-            const isLikelyDetail = /(?:^|\/)(?:game|games|detail|item|play|show|article|post|content)(?:[\/_-]|$)|\/20\d{2}\/\d{1,2}\/|\/\d{3,}(?:\/|\.|$)|[?&](?:p|id|gid|game_id|post_id)=/i.test(path + url.search);
-            if (title.length >= 2 && title.length <= 180 && !ignored && !isCatalogListing && url &&
+            const isLikelyDetail = !!url && isLikelyDetailUrl(source.slug, url.href, {
+              fromCard: Boolean(current.cover_url)
+            });
+            if (title.length >= 2 && title.length <= 180 && !ignored && url &&
                 hostAllowed(url, hosts) && path !== "/" &&
-                (current.cover_url || isVerifiedPlayCsDetail || isLikelyDetail)) {
+                !isCatalogListingUrl(source.slug, url.href) &&
+                (isVerifiedPlayCsDetail || isLikelyDetail)) {
               records.push({ ...current, title });
             }
             current = null;
@@ -1787,8 +1922,12 @@ async function parseHtmlMetadata(response, base) {
 }
 
 async function parseHtmlDownloads(response, base, source) {
-  const hosts = parseJsonArray(source.download_hosts_json);
-  if (!hosts.length || !source.download_links_authorized) return [];
+  const hosts = getSourceDownloadHosts(
+    source.slug,
+    parseJsonArray(source.feed_hosts_json),
+    parseJsonArray(source.download_hosts_json)
+  );
+  if (!hosts.length || !sourceAllowsDownloadLinks(source.slug, source.download_links_authorized)) return [];
   const found = [];
   let current = null;
   const rewriter = new HTMLRewriter().on("a[href]", {
@@ -1811,8 +1950,9 @@ async function parseHtmlDownloads(response, base, source) {
           const path = url.pathname.toLowerCase();
           const isFile = /\.(zip|7z|rar|001|exe|msi|iso|apk|xapk|apkm|apks|obb|dmg|pkg|torrent|tar|gz|bz2|xz|pdf)(?:$|\.)/i.test(path);
           const isDownloadRoute = /download|attachment|\bfile\b/i.test(path) && /下载|download|网盘|安装包|文件/i.test(current.label);
-          if (isFile || isDownloadRoute) {
-            let filename = current.file_name || path.split("/").filter(Boolean).pop() || "download.bin";
+          const isCloudShare = isKnownCloudShareUrl(source.slug, url.href);
+          if (isFile || isDownloadRoute || isCloudShare) {
+            let filename = current.file_name || (isCloudShare ? "网盘分享链接" : (path.split("/").filter(Boolean).pop() || "download.bin"));
             try { filename = decodeURIComponent(filename); } catch {}
             const rawSize = String(current.size_bytes || "").replace(/,/g, "").trim();
             const directSize = Number(rawSize);
@@ -1825,7 +1965,7 @@ async function parseHtmlDownloads(response, base, source) {
             found.push({
               url: url.href,
               file_name: safeFilename(filename),
-              mime_type: "application/octet-stream",
+              mime_type: isCloudShare ? "text/html" : "application/octet-stream",
               size_bytes: Number.isFinite(parsedSize) && parsedSize > 0 ? Math.round(parsedSize) : null,
               version: current.version,
               platform: current.platform,
@@ -1852,48 +1992,62 @@ async function findNextCatalogPage(body, source, currentUrl) {
   let nextUrl = "";
   const hosts = parseJsonArray(source.feed_hosts_json);
   const response = new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } });
-  const rewriter = new HTMLRewriter().on("a[href]", {
-    element(element) {
-      current = {
-        href: absoluteUrl(element.getAttribute("href") || "", currentUrl),
-        rel: (element.getAttribute("rel") || "").toLowerCase(),
-        cls: (element.getAttribute("class") || "").toLowerCase(),
-        label: ""
-      };
-      element.onEndTag(() => {
-        if (!current || nextUrl) { current = null; return; }
-        const url = safeHttpsUrl(current.href);
-        const currentPageUrl = new URL(currentUrl);
-        const pageKeys = ["pn", "page", "paged", "p"];
-        const isSequentialQueryPage = !!url && pageKeys.some((key) => {
-          const pageParam = currentPageUrl.searchParams.get(key);
-          const candidateParam = url.searchParams.get(key);
-          return pageParam !== null && candidateParam !== null &&
-            Number.isFinite(Number(pageParam)) && Number(candidateParam) === Number(pageParam) + 1;
+  const rewriter = new HTMLRewriter()
+    .on("a[href],a[data-href],button[data-href],button[data-url]", {
+      element(element) {
+        current = {
+          href: absoluteUrl(element.getAttribute("href") || element.getAttribute("data-href") ||
+            element.getAttribute("data-url") || "", currentUrl),
+          rel: (element.getAttribute("rel") || "").toLowerCase(),
+          cls: (element.getAttribute("class") || "").toLowerCase(),
+          label: ""
+        };
+        element.onEndTag(() => {
+          if (!current || nextUrl) { current = null; return; }
+          const url = safeHttpsUrl(current.href);
+          const base = new URL(currentUrl);
+          const pageKeys = ["page", "paged", "pn", "pageNo", "pageNum", "currentPage", "current_page"];
+          const isSequentialQueryPage = !!url && pageKeys.some((key) => {
+            const pageParam = base.searchParams.get(key);
+            const candidateParam = url.searchParams.get(key);
+            const currentNumber = pageParam === null ? 1 : Number(pageParam);
+            return candidateParam !== null && Number.isFinite(currentNumber) &&
+              Number.isFinite(Number(candidateParam)) && Number(candidateParam) === currentNumber + 1;
+          });
+          const currentPathMatch = base.pathname.match(/^(.*)\/page\/(\d+)\/?$/i);
+          const candidatePathMatch = url?.pathname.match(/^(.*)\/page\/(\d+)\/?$/i);
+          const currentPathBase = currentPathMatch ? currentPathMatch[1] : base.pathname.replace(/\/$/, "");
+          const candidatePathBase = candidatePathMatch ? candidatePathMatch[1] : "";
+          const currentPathNumber = currentPathMatch ? Number(currentPathMatch[2]) : 1;
+          const candidatePathNumber = candidatePathMatch ? Number(candidatePathMatch[2]) : 0;
+          const isSequentialWordpressPage = !!candidatePathMatch &&
+            currentPathBase === candidatePathBase && candidatePathNumber === currentPathNumber + 1;
+          const currentNumberedPath = base.pathname.match(/^(.*\/)(\d+)\/?$/);
+          const numberedPrefix = currentNumberedPath ? currentNumberedPath[1] : base.pathname.replace(/\/$/, "") + "/";
+          const currentNumber = currentNumberedPath ? Number(currentNumberedPath[2]) : 1;
+          const candidateNumberedPath = url?.pathname.startsWith(numberedPrefix)
+            ? url.pathname.slice(numberedPrefix.length).match(/^(\d+)\/?$/) : null;
+          const isSequentialNumberedPath = !!candidateNumberedPath &&
+            Number(candidateNumberedPath[1]) === currentNumber + 1;
+          const isNext = isSequentialQueryPage || isSequentialWordpressPage || isSequentialNumberedPath ||
+            current.rel.split(/\s+/).includes("next") ||
+            /(^|\s)(next|next-page|pagination-next|older|page-next)(\s|$)/.test(current.cls) ||
+            /下一页|下页|next|older posts/i.test(current.label);
+          if (isNext && url && hostAllowed(url, hosts) && url.href !== currentUrl) {
+            nextUrl = url.href;
+          }
+          current = null;
         });
-        const currentPathPage = currentPageUrl.pathname.match(/\/page\/(\d+)\/?$/i);
-        const candidatePathPage = url?.pathname.match(/\/page\/(\d+)\/?$/i);
-        const isSequentialWordpressPage = !!currentPathPage && !!candidatePathPage &&
-          Number(candidatePathPage[1]) === Number(currentPathPage[1]) + 1;
-        // Poki (/en/all-games/2) and CrazyGames (/sitemap/games/2) use numbered paths.
-        const currentNumberedPath = currentPageUrl.pathname.match(/^(.*\/)(\d+)\/?$/);
-        const numberedPrefix = currentNumberedPath ? currentNumberedPath[1] : currentPageUrl.pathname.replace(/\/$/, "") + "/";
-        const currentNumber = currentNumberedPath ? Number(currentNumberedPath[2]) : 1;
-        const candidateNumberedPath = url?.pathname.startsWith(numberedPrefix)
-          ? url.pathname.slice(numberedPrefix.length).match(/^(\d+)\/?$/) : null;
-        const isSequentialNumberedPath = !!candidateNumberedPath &&
-          Number(candidateNumberedPath[1]) === currentNumber + 1;
-        const isSequentialPathPage = isSequentialWordpressPage || isSequentialNumberedPath;
-        const isSequentialPage = isSequentialQueryPage || isSequentialPathPage;
-        const isNext = isSequentialPage || current.rel.split(/\s+/).includes("next") ||
-          /(^|\s)(next|next-page|pagination-next|older)(\s|$)/.test(current.cls) ||
-          /下一页|下页|next|older posts/i.test(current.label);
-        if (isNext && url && hostAllowed(url, hosts) && url.href !== currentUrl) nextUrl = url.href;
-        current = null;
-      });
-    },
-    text(chunk) { if (current) current.label += chunk.text; }
-  });
+      },
+      text(chunk) { if (current) current.label += chunk.text; }
+    })
+    .on('link[rel="next"][href]', {
+      element(element) {
+        if (nextUrl) return;
+        const candidate = safeHttpsUrl(absoluteUrl(element.getAttribute("href") || "", currentUrl));
+        if (candidate && hostAllowed(candidate, hosts)) nextUrl = candidate.href;
+      }
+    });
   await rewriter.transform(response).text();
   return nextUrl;
 }
@@ -1902,7 +2056,15 @@ async function discoverSitemapUrls(source) {
   const hosts = parseJsonArray(source.feed_hosts_json);
   const base = safeHttpsUrl(source.homepage);
   if (!base) return [];
-  const candidates = [new URL("/robots.txt", base).href, new URL("/sitemap.xml", base).href, new URL("/sitemap_index.xml", base).href, new URL("/sitemap-index.xml", base).href, new URL("/sitemap/games?crawl=true", base).href];
+  const adapterSitemaps = buildSourceSitemapUrls({
+    slug: source.slug, homepage: source.homepage, feed_url: source.feed_url,
+    html_selectors: (() => { try { return JSON.parse(source.html_selectors_json || "{}"); } catch { return {}; } })()
+  });
+  const candidates = [...new Set([
+    new URL("/robots.txt", base).href, new URL("/sitemap.xml", base).href,
+    new URL("/sitemap_index.xml", base).href, new URL("/sitemap-index.xml", base).href,
+    new URL("/sitemap/games?crawl=true", base).href, ...adapterSitemaps
+  ])];
   const found = [];
   for (const candidate of candidates) {
     try {
@@ -1976,7 +2138,11 @@ async function collectSitemapBatch(env, source) {
       } catch (error) { console.warn("Sitemap read failed:", source.slug, error.message); }
       if (sitemapUrls.length >= 1000) break;
     }
-    sitemapUrls = [...new Set(sitemapUrls)].filter((url) => !/\.(?:jpg|jpeg|png|gif|webp|svg|css|js|xml|pdf|zip|rar|7z)(?:$|\?)/i.test(new URL(url).pathname));
+    sitemapUrls = [...new Set(sitemapUrls)].filter((value) => {
+      const url = safeHttpsUrl(value);
+      return url && !isCatalogListingUrl(source.slug, url.href) &&
+        !/\.(?:jpg|jpeg|png|gif|webp|svg|css|js|xml|pdf|zip|rar|7z|exe|msi|apk|torrent)(?:$|\?)/i.test(url.pathname);
+    });
   }
   if (!sitemapUrls.length) {
     await env.DB.prepare("INSERT INTO source_sitemap_state(source_slug,sitemap_urls_json,next_index,updated_at) VALUES (?,?,0,CURRENT_TIMESTAMP) ON CONFLICT(source_slug) DO UPDATE SET sitemap_urls_json=excluded.sitemap_urls_json,next_index=0,updated_at=CURRENT_TIMESTAMP")
@@ -2234,6 +2400,67 @@ async function enrichMissingGameMetadata(env, limit = 2) {
   return {processed};
 }
 
+function extractJsonNextPageUrl(body, headers, currentUrl) {
+  const linkHeader = headers?.get?.("link") || "";
+  const headerNext = linkHeader.match(/<([^>]+)>\s*;\s*rel=["']?next["']?/i)?.[1];
+  if (headerNext) {
+    const candidate = absoluteUrl(headerNext, currentUrl);
+    if (candidate && candidate !== currentUrl) return candidate;
+  }
+  let payload;
+  try { payload = JSON.parse(body); } catch { return ""; }
+  const queue = [{ value: payload, depth: 0 }];
+  const visited = new Set();
+  const objects = [];
+  while (queue.length && objects.length < 100) {
+    const item = queue.shift();
+    const value = item.value;
+    if (!value || typeof value !== "object" || visited.has(value) || item.depth > 6) continue;
+    visited.add(value);
+    if (!Array.isArray(value)) objects.push(value);
+    for (const child of Object.values(value)) {
+      if (child && typeof child === "object") queue.push({ value: child, depth: item.depth + 1 });
+    }
+  }
+  const nextKeys = ["next_url", "nextUrl", "next_page_url", "nextPageUrl", "next_page_link", "nextPageLink", "next"];
+  for (const object of objects) {
+    for (const key of nextKeys) {
+      let value = object[key];
+      if (value && typeof value === "object") value = value.href || value.url || value.link || "";
+      if (typeof value !== "string" || !value.trim() || !/^(?:https?:\/\/|\/|\?)/i.test(value.trim())) continue;
+      const candidate = absoluteUrl(value.trim(), currentUrl);
+      if (candidate && candidate !== currentUrl) return candidate;
+    }
+  }
+  const numberValue = (keys) => {
+    for (const object of objects) {
+      for (const key of keys) {
+        const value = Number(object[key]);
+        if (Number.isFinite(value) && value > 0) return value;
+      }
+    }
+    return 0;
+  };
+  const totalPages = Number(headers?.get?.("x-wp-totalpages") || headers?.get?.("x-total-pages") || 0) ||
+    numberValue(["total_pages", "totalPages", "last_page", "lastPage", "pages"]);
+  const currentPageFromBody = numberValue(["current_page", "currentPage", "page_number", "pageNumber", "page"]);
+  const url = new URL(currentUrl);
+  const pageKeys = ["page", "paged", "pn", "pageNo", "pageNum", "currentPage", "current_page"];
+  const pageKey = pageKeys.find((key) => url.searchParams.has(key)) || "page";
+  const pageFromUrl = Number(url.searchParams.get(pageKey) || 1);
+  const currentPage = currentPageFromBody || (Number.isFinite(pageFromUrl) && pageFromUrl > 0 ? pageFromUrl : 1);
+  const hasMore = objects.some((object) =>
+    ["has_more", "hasMore", "has_next", "hasNext", "has_next_page", "hasNextPage"].some((key) =>
+      object[key] === true || object[key] === 1 || object[key] === "true"
+    )
+  );
+  if (hasMore || (totalPages && currentPage < totalPages)) {
+    url.searchParams.set(pageKey, String(currentPage + 1));
+    return url.href;
+  }
+  return "";
+}
+
 async function collectFeeds(env, onlySourceSlug = null) {
   if (!env.DB) return { collected: 0 };
   const sources = onlySourceSlug
@@ -2258,10 +2485,13 @@ async function collectFeeds(env, onlySourceSlug = null) {
       if (source.feed_format === "html") {
         let selectors = {};
         try { selectors = JSON.parse(source.html_selectors_json || "{}"); } catch {}
-        const configuredUrls = Array.isArray(selectors.catalog_urls) ? selectors.catalog_urls : [];
         const configuredJsonUrls = Array.isArray(selectors.json_urls) ? selectors.json_urls : [];
-        const feedUrls = [...new Set([...configuredUrls.map((value) => safeHttpsUrl(value)?.href).filter(Boolean), feedUrl.href])]
-          .filter((value) => { const parsed = safeHttpsUrl(value); return parsed && hostAllowed(parsed, feedHosts); });
+        const feedUrls = buildSourceCatalogUrls({
+          slug: source.slug, feed_url: source.feed_url, homepage: source.homepage, html_selectors: selectors
+        }).filter((value) => {
+          const parsed = safeHttpsUrl(value);
+          return parsed && hostAllowed(parsed, feedHosts);
+        });
         const crawlState = await env.DB.prepare("SELECT next_page_url FROM source_crawl_state WHERE source_slug=?").bind(source.slug).first();
         let savedState = {};
         try { savedState = JSON.parse(crawlState?.next_page_url || "{}"); } catch {}
@@ -2305,7 +2535,11 @@ async function collectFeeds(env, onlySourceSlug = null) {
               embed_allowed: Boolean(item.play_url || item.game_url || item.embed_url) &&
                 (source.kind === "online" || source.kind === "retro") && canInlineFrameSource(source.slug), downloads: (Array.isArray(item.downloads) ? item.downloads : []) })));
             const nextPage = await findNextCatalogPage(body, source, pageUrl);
-            pageUrl = nextPage || catalogUrl;
+            if (!nextPage || nextPage === pageUrl) {
+              pageUrl = catalogUrl;
+              break;
+            }
+            pageUrl = nextPage;
             if (items.length >= catalogBatchLimit) break;
           }
           cursors[catalogUrl] = pageUrl || catalogUrl;
@@ -2317,36 +2551,75 @@ async function collectFeeds(env, onlySourceSlug = null) {
         await env.DB.prepare(`INSERT INTO source_crawl_state(source_slug,next_page_url,updated_at) VALUES (?,?,CURRENT_TIMESTAMP)
           ON CONFLICT(source_slug) DO UPDATE SET next_page_url=excluded.next_page_url,updated_at=CURRENT_TIMESTAMP`)
           .bind(source.slug, JSON.stringify({ pages: cursors, api_pages: apiCursors, catalog_index: catalogIndex })).run();
-        for (const apiUrl of discoveredApiUrls.slice(0, source.slug === "xkkgame" ? 6 : 4)) {
+        for (const apiUrl of discoveredApiUrls.slice(0, source.slug === "xkkgame" ? 8 : 5)) {
           try {
             const apiBase = safeHttpsUrl(apiUrl);
             if (!apiBase || !hostAllowed(apiBase, feedHosts)) continue;
             const isWordPressCollection = /\/wp-json\/wp\/v2\//i.test(apiBase.pathname);
-            let pageNumber = Math.max(1, Number(apiCursors[apiUrl]) || Number(apiBase.searchParams.get("page")) || 1);
-            for (let apiPageIndex = 0; apiPageIndex < (isWordPressCollection ? 3 : 1); apiPageIndex++) {
-              // Do not advance past a full API page unless the whole page fits in this run.
+            let requestUrl = typeof apiCursors[apiUrl] === "string" && /^https:\/\//i.test(apiCursors[apiUrl])
+              ? apiCursors[apiUrl]
+              : apiBase.href;
+            const savedApiUrl = typeof apiCursors[apiUrl] === "string"
+              ? safeHttpsUrl(apiCursors[apiUrl])
+              : null;
+            let pageNumber = Math.max(1,
+              Number(apiCursors[apiUrl]) || Number(savedApiUrl?.searchParams.get("page")) ||
+              Number(savedApiUrl?.searchParams.get("paged")) || Number(apiBase.searchParams.get("page")) || 1
+            );
+            for (let apiPageIndex = 0; apiPageIndex < 3; apiPageIndex++) {
+              if (items.length >= sourceBatchLimit) break;
               if (isWordPressCollection && sourceBatchLimit - items.length < 100) break;
-              const pageUrl = new URL(apiBase.href);
-              if (isWordPressCollection) { pageUrl.searchParams.set("per_page", "100"); pageUrl.searchParams.set("page", String(pageNumber)); pageUrl.searchParams.set("_embed", "1"); }
-              const apiResponse = await fetchAllowlisted(pageUrl.href, feedHosts, { Accept: "application/json,text/plain,*/*;q=0.8" });
-              if (!apiResponse.ok) { if (apiPageIndex === 0) console.warn("Discovered JSON API returned HTTP", apiResponse.status, source.slug, pageUrl.href); break; }
+              const pageUrl = new URL(requestUrl);
+              if (isWordPressCollection) {
+                pageUrl.searchParams.set("per_page", "100");
+                pageUrl.searchParams.set("page", String(pageNumber));
+                pageUrl.searchParams.set("_embed", "1");
+              }
+              const apiResponse = await fetchAllowlisted(pageUrl.href, feedHosts, {
+                Accept: "application/json,text/plain,*/*;q=0.8"
+              });
+              if (!apiResponse.ok) {
+                if (apiPageIndex === 0) console.warn("Discovered JSON API returned HTTP", apiResponse.status, source.slug, pageUrl.href);
+                delete apiCursors[apiUrl];
+                break;
+              }
               const apiBody = await apiResponse.text();
-              if (apiBody.length > 5_000_000) break;
+              if (apiBody.length > 5_000_000) {
+                delete apiCursors[apiUrl];
+                break;
+              }
               const apiItems = parseJsonCatalog(apiBody, source, pageUrl.href);
               if (apiItems.length) items.push(...apiItems.map((item) => ({
                 ...item, catalog_url: apiUrl, cover_source_slug: source.slug,
-                play_url: (source.kind === "online" || source.kind === "retro") ? (item.play_url || item.source_url || null) : (item.play_url || null),
+                play_url: (source.kind === "online" || source.kind === "retro")
+                  ? (item.play_url || item.source_url || null) : (item.play_url || null),
                 embed_allowed: (source.kind === "online" || source.kind === "retro") && canInlineFrameSource(source.slug)
               })));
-              if (!isWordPressCollection || apiItems.length < 90) { delete apiCursors[apiUrl]; break; }
-              const totalPages = Number(apiResponse.headers.get("x-wp-totalpages") || 0);
-              if (totalPages && pageNumber >= totalPages) { delete apiCursors[apiUrl]; break; }
-              pageNumber++; apiCursors[apiUrl] = pageNumber;
-              if (items.length >= sourceBatchLimit) break;
+              let nextApiUrl = extractJsonNextPageUrl(apiBody, apiResponse.headers, pageUrl.href);
+              if (isWordPressCollection && !nextApiUrl) {
+                const totalPages = Number(apiResponse.headers.get("x-wp-totalpages") || 0);
+                if (totalPages && pageNumber < totalPages) {
+                  const next = new URL(pageUrl.href);
+                  next.searchParams.set("page", String(pageNumber + 1));
+                  nextApiUrl = next.href;
+                }
+              }
+              const next = nextApiUrl ? safeHttpsUrl(nextApiUrl) : null;
+              if (!next || !hostAllowed(next, feedHosts) || next.href === pageUrl.href) {
+                delete apiCursors[apiUrl];
+                break;
+              }
+              requestUrl = next.href;
+              apiCursors[apiUrl] = requestUrl;
+              const nextPageNumber = Number(next.searchParams.get("page") || next.searchParams.get("paged") || next.searchParams.get("pn") || 0);
+              if (nextPageNumber) pageNumber = nextPageNumber;
+              if (apiPageIndex === 2 || items.length >= sourceBatchLimit) break;
             }
-          } catch (error) { console.warn("Discovered JSON API failed:", source.slug, apiUrl, error.message); }
+          } catch (error) {
+            console.warn("Discovered JSON API failed:", source.slug, apiUrl, error.message);
+          }
         }
-        await env.DB.prepare(`INSERT INTO source_crawl_state(source_slug,next_page_url,updated_at) VALUES (?,?,CURRENT_TIMESTAMP)
+                await env.DB.prepare(`INSERT INTO source_crawl_state(source_slug,next_page_url,updated_at) VALUES (?,?,CURRENT_TIMESTAMP)
           ON CONFLICT(source_slug) DO UPDATE SET next_page_url=excluded.next_page_url,updated_at=CURRENT_TIMESTAMP`)
           .bind(source.slug, JSON.stringify({ pages: cursors, api_pages: apiCursors, catalog_index: catalogIndex })).run();
         for (const rawJsonUrl of configuredJsonUrls) {

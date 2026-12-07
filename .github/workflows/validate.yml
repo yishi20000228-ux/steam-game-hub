@@ -16,6 +16,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Test source-specific adapters
+        run: node --test tests/source-adapters.test.js
       - name: Check Worker syntax
         run: node --check src/worker.js
       - name: Check frontend scripts
