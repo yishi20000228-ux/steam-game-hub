@@ -16,7 +16,18 @@
         "cdn.akamai.steamstatic.com"
       ],
       "download_hosts": [],
-      "html_selectors": {},
+      "html_selectors": {
+        "catalog_urls": [
+          "https://byrutgame.org/adventure/",
+          "https://byrutgame.org/shooter/",
+          "https://byrutgame.org/fantasy/",
+          "https://byrutgame.org/2d-games/",
+          "https://byrutgame.org/early-access/",
+          "https://byrutgame.org/rus-lang/",
+          "https://byrutgame.org/games-with-a-gamepad/",
+          "https://byrutgame.org/view-from-above/"
+        ]
+      },
       "download_links_authorized": false
     },
     {
