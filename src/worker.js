@@ -31,9 +31,8 @@ function safeHttpsUrl(value, allowHttp = false) {
 const INLINE_FRAME_SOURCE_SLUGS = new Set();
 function canInlineFrameSource(slug) { return INLINE_FRAME_SOURCE_SLUGS.has(String(slug || "").toLowerCase()); }
 function normalizePlayUrl(value) {
-  const raw = cleanString(value, 2048);
-  if (/^\/arcade\/[a-z0-9-]+\/index\.html$/i.test(raw)) return raw;
-  return safeHttpsUrl(raw, true)?.href || null;
+  // Browser-playable games have been removed from this catalogue.
+  return null;
 }
 function hostAllowed(url, hosts) {
   const host = url.hostname.toLowerCase();
@@ -240,7 +239,7 @@ async function getGame(slug, env, ctx, request) {
   if (!row) return json({ error: "游戏不存在" }, 404);
   const [platformRows, sourceRows, downloadRows] = await Promise.all([
     env.DB.prepare("SELECT gp.platform FROM game_platforms gp WHERE gp.game_id=? AND NOT (gp.platform='mobile' AND EXISTS (SELECT 1 FROM game_sources pgs JOIN sources ps ON ps.slug=pgs.source_slug WHERE pgs.game_id=gp.game_id AND ps.kind='pc'))").bind(row.id).all(),
-    env.DB.prepare(`SELECT s.name, s.slug, s.kind, s.homepage, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1 ORDER BY s.name`).bind(row.id).all(),
+    env.DB.prepare(`SELECT s.name, s.slug, s.kind, s.homepage, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND s.slug NOT IN ('steam','vmos') AND s.kind IN ('pc','mobile') AND s.enabled=1 ORDER BY s.name`).bind(row.id).all(),
     env.DB.prepare(`SELECT d.id, d.file_name, d.mime_type, d.size_bytes, d.version, d.platform, d.architecture, d.sha256, d.package_name, s.name AS source_name FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all()
   ]);
   const platforms = (platformRows.results || []).map((entry) => entry.platform);
@@ -249,6 +248,8 @@ async function getGame(slug, env, ctx, request) {
   // Scheduled metadata enrichment fills missing descriptions and covers in the background.
   const response = json({
     ...row,
+    play_url: null,
+    embed_allowed: 0,
     platforms,
     description: row.description || "",
     cover: row.cover_url ? `/api/image/${row.id}` : null,
@@ -1063,7 +1064,7 @@ async function importGames(env, items) {
       embed_allowed=MAX(games.embed_allowed,excluded.embed_allowed),status='published',updated_at=CURRENT_TIMESTAMP`)
       .bind(slug, title, titleEn, cleanString(item.description, 5000), cleanString(item.instructions, 2000), coverUrl?.href || null, coverSourceSlug,
         (item.game_type === "mobile" ? "手机游戏" : (cleanString(item.category, 60) || "未分类")), type,
-        normalizePlayUrl(item.play_url), item.embed_allowed ? 1 : 0).run();
+        null, 0).run();
     const game = await env.DB.prepare("SELECT id FROM games WHERE slug=?").bind(slug).first();
     if (!game) continue;
     const platforms = inferGamePlatforms(item, item.source_slug, item.catalog_url || item.source_url);
@@ -1176,7 +1177,7 @@ const STARTER_GAMES = [
 ];
 
 // Bump this only when source-config.json or STARTER_GAMES seed data must be re-applied.
-const CATALOG_SEED_VERSION = "2026-12-07-alicehub-resource-index-v2";
+const CATALOG_SEED_VERSION = "2026-12-07-source-portals-direct-download-v3";
 let catalogInitialization = null;
 async function ensureCatalogSeed(request, env) {
   if (catalogInitialization) return catalogInitialization;
@@ -1205,9 +1206,7 @@ async function ensureCatalogSeed(request, env) {
         INSERT OR IGNORE INTO game_platforms(game_id, platform, source_slug)
         SELECT DISTINCT g.id, 'mobile', gs.source_slug
         FROM games g JOIN game_sources gs ON gs.game_id=g.id
-        WHERE gs.source_slug='vmos'
-           OR (gs.source_slug='80joy' AND lower(gs.source_url) LIKE '%/j2me%')
-           OR g.category LIKE '%手机%'
+        WHERE g.category LIKE '%手机%'
            OR EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id=gt.tag_id
                       WHERE gt.game_id=g.id AND (lower(t.name) LIKE '%mobile%' OR lower(t.name) LIKE '%android%' OR t.name LIKE '%手机%' OR t.name LIKE '%手游%'))
       `).run();
@@ -2239,7 +2238,7 @@ async function enrichMissingGameMetadata(env, limit = 2) {
       const collectedTags = [];
       const platformRows = await env.DB.prepare("SELECT platform FROM game_platforms WHERE game_id=?").bind(game.id).all();
       const platforms = (platformRows.results || []).map((row) => row.platform);
-      const sourceRows = await env.DB.prepare("SELECT s.slug,s.feed_hosts_json,s.image_hosts_json,gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND s.enabled=1 AND gs.source_url!=s.homepage ORDER BY s.slug LIMIT 3").bind(game.id).all();
+      const sourceRows = await env.DB.prepare("SELECT s.slug,s.feed_hosts_json,s.image_hosts_json,gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND s.enabled=1 AND s.kind IN ('pc','mobile') AND s.slug!='vmos' AND gs.source_url!=s.homepage ORDER BY s.slug LIMIT 3").bind(game.id).all();
       for (const source of sourceRows.results || []) {
         if (description && coverUrl && collectedTags.length) break;
         try {
