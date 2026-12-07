@@ -184,14 +184,15 @@ export function normalizeDownloadTarget(sourceSlug, rawValue, baseUrl, allowedHo
   const path = url.pathname.toLowerCase();
   const text = String(label || "").toLowerCase();
   const directLabel = /无须?种子|不使用种子|without\s*torrent|без\s*торрента/i.test(text);
+  const magnetRedirect = url.searchParams.get("magnet") === "1" || /magnet/i.test(text);
   const torrent = /\.torrent$/i.test(path) ||
     (host === "l.utorria.ru" && /\/download\//i.test(path)) ||
-    (!directLabel && /磁力|种子|torrent|торрент/i.test(text));
+    (!directLabel && !magnetRedirect && /磁力|种子|torrent|торрент/i.test(text));
   const direct = /\.(?:zip|7z|rar|001|exe|msi|iso|apk|xapk|apkm|apks|obb|dmg|pkg|tar|gz|bz2|xz)$/i.test(path) || directLabel;
   const route = /(?:^|\/)download(?:\/|$)/i.test(path) ||
     /(?:^|[?&])do=download(?:&|$)/i.test(url.search);
   if (!torrent && !direct && !route) return null;
-  return { url: url.href, type: torrent ? "torrent" : "direct" };
+  return { url: url.href, type: magnetRedirect ? "magnet" : torrent ? "torrent" : "direct" };
 }
 
 export function isKnownCloudShareUrl(sourceSlug, value) {
