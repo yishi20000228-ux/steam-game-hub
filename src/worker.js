@@ -1286,7 +1286,6 @@ async function ensureDatabaseSchema(request, env) {
       "architecture TEXT",
       "sha256 TEXT"
     ]) {
-      const name = column.split(" ")[0];
       try { await env.DB.prepare(`ALTER TABLE downloads ADD COLUMN ${column}`).run(); }
       catch (error) {
         if (!/duplicate column name/i.test(String(error?.message || error))) throw error;
@@ -1778,7 +1777,11 @@ async function parseHtmlDownloads(response, base, source) {
         href: absoluteUrl(element.getAttribute("href") || "", base),
         label: "",
         file_name: cleanString(element.getAttribute("download") || element.getAttribute("data-filename") || element.getAttribute("title") || "", 180),
-        size_bytes: element.getAttribute("data-size") || element.getAttribute("data-filesize") || ""
+        size_bytes: element.getAttribute("data-size") || element.getAttribute("data-filesize") || "",
+        version: cleanString(element.getAttribute("data-version") || "", 64),
+        platform: cleanString(element.getAttribute("data-platform") || "", 32),
+        architecture: cleanString(element.getAttribute("data-architecture") || element.getAttribute("data-arch") || "", 32),
+        sha256: cleanString(element.getAttribute("data-sha256") || "", 64)
       };
       element.onEndTag(() => {
         if (!current) return;
@@ -1797,6 +1800,10 @@ async function parseHtmlDownloads(response, base, source) {
               file_name: safeFilename(filename),
               mime_type: "application/octet-stream",
               size_bytes: Number.isFinite(parsedSize) && parsedSize > 0 ? Math.round(parsedSize) : null,
+              version: current.version,
+              platform: current.platform,
+              architecture: current.architecture,
+              sha256: /^[a-f0-9]{64}$/i.test(current.sha256) ? current.sha256.toLowerCase() : "",
               authorized: true,
               source_slug: source.slug
             });
