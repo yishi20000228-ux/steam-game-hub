@@ -86,7 +86,7 @@ function inferGamePlatforms(item = {}, sourceSlug = "", catalogUrl = "") {
   const platforms = new Set();
   if (directAndroidFile || archiveHasAndroidPayload || slug === "vmos" ||
       (slug === "80joy" && /\/j2me\/?(?:\?|$)/i.test(urls.join(" "))) ||
-      (slug === "xkkgame" && /\/category\/mobile-games(?:\/|$)/i.test(urls.join(" ")))) platforms.add("mobile");
+      (slug === "xkkgame" && /\/(?:category\/)?(?:mobile-games?|android-games?|mobile|android)(?:\/|\?|$)/i.test(urls.join(" ")))) platforms.add("mobile");
   if (/android|安卓|ios|iphone|ipad|j2me|java\s*me|手机游戏|手游|移动端|mobile game|\bgoogle play\b|\bapk\b|\bxapk\b|\bapkm\b|\bapks\b/.test(text)) platforms.add("mobile");
   if (/windows|win32|win64|pc游戏|电脑游戏|steam deck|linux|macos/.test(text)) platforms.add("pc");
   if (/browser|web game|网页游戏|在线游戏|h5游戏/.test(text) || ["poki","crazygames","cartoongames","fruit-ninja-web","slither","slowroads","play-cs","douyin-mini","board-games"].includes(slug)) platforms.add("browser");
@@ -158,7 +158,7 @@ async function searchGames(request, env, ctx) {
   const where = ["g.status = 'published'", "EXISTS (SELECT 1 FROM game_sources free_gs JOIN sources free_s ON free_s.slug=free_gs.source_slug WHERE free_gs.game_id=g.id AND free_s.slug != 'steam' AND free_s.enabled=1)"];
   const binds = [];
   if (type === "mobile") { where.push("(g.game_type='mobile' OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='mobile'))"); }
-  else if (type === "pc") { where.push("(g.game_type='pc' OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='pc'))"); }
+  else if (type === "pc") { where.push("(g.game_type='pc' OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='pc')) AND NOT EXISTS (SELECT 1 FROM game_platforms mobile_gp WHERE mobile_gp.game_id=g.id AND mobile_gp.platform='mobile')"); }
   else if (type === "online") {
     // 在线分类必须同时满足：明确的游戏入口、在线游戏来源或允许内嵌来源，
     // 且不能同时被识别为 PC/Android 下载游戏。普通资源站详情页不等于可玩的游戏入口。
@@ -986,7 +986,9 @@ async function importGames(env, items) {
     if (!game) continue;
     const platforms = inferGamePlatforms(item, item.source_slug, item.catalog_url || item.source_url);
     const rawTags = Array.isArray(item.tags) ? item.tags : parseTags(item.tags);
-    const tags = parseTags(platforms.includes("mobile") ? [...rawTags, "手机游戏", "Android"] : rawTags);
+    const fileText = [item.file_name,item.filename,item.file_type,item.mime_type,item.download_url,item.file_url,item.apk_url,...(Array.isArray(item.downloads)?item.downloads.flatMap(d=>[d.file_name,d.filename,d.mime_type,d.url,d.file_url]):[])].filter(Boolean).join(" ").toLowerCase();
+    const formatTags = ["apk","xapk","apkm","apks","obb","zip","7z","rar","iso"].filter(ext => new RegExp("\\\\." + ext + "(?:$|[?#\\\\s])").test(fileText)).map(ext => ext.toUpperCase());
+    const tags = parseTags(platforms.includes("mobile") ? [...rawTags, "手机游戏", "Android", ...formatTags] : [...rawTags, ...formatTags]);
     for (const platform of platforms) {
       await env.DB.prepare("INSERT OR IGNORE INTO game_platforms(game_id,platform,source_slug) VALUES (?,?,?)")
         .bind(game.id, platform, cleanString(item.source_slug, 50).toLowerCase() || null).run();
