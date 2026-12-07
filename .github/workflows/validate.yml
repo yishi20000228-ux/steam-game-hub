@@ -82,7 +82,7 @@ jobs:
       - name: Verify deployed Cloudflare Worker and D1 search endpoint
         if: github.event_name == 'push'
         env:
-          WORKER_ORIGIN: ${{ vars.WORKER_ORIGIN || 'https://steam-game-hub.yishi2000228.workers.dev' }}
+          WORKER_ORIGIN: ${{ vars.WORKER_ORIGIN || 'https://steam-game-hub.yishi20000228.workers.dev' }}
         run: node scripts/check-live-worker.mjs
       - name: Validate source configuration and resource manifest schema
         run: |
