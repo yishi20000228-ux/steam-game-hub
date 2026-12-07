@@ -63,7 +63,7 @@
       const downloadTypeLabels = { magnet: "磁力链接", torrent: "种子文件", direct: "直链下载", cloud: "网盘链接" };
       const downloadItems = (Array.isArray(game.downloads) ? game.downloads : []).filter((item) => {
         const value = String(item.url || "");
-        if (item.type === "magnet") return /^magnet:\\?xt=urn:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})/i.test(value);
+        if (item.type === "magnet") return /^magnet:\?xt=urn:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})/i.test(value);
         try { return new URL(value).protocol === "https:"; } catch { return false; }
       });
       const downloadSection = [
