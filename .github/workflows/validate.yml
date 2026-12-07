@@ -23,6 +23,8 @@ jobs:
           node --check public/app.js
           node --check public/game.js
           node --check public/steam.js
+          node --check public/steam-game.js
+          node --check public/source.js
           node --check public/admin.js
       - name: Check EdgeOne and Netlify edge adapters
         run: |
@@ -34,14 +36,9 @@ jobs:
           node scripts/build-edgeone.mjs
           test -f dist/index.html
           test -f dist/steam.html
-          test -f dist/arcade/2048/index.html
-          test -f dist/arcade/snake/index.html
-          test -f dist/arcade/tetris/index.html
-          test -f dist/arcade/minesweeper/index.html
-          test -f dist/arcade/pacman/index.html
-          test -f dist/arcade/LICENSE
-          test -f dist/arcade/ATTRIBUTION.md
-          test -f dist/arcade/catalog.json
+          test -f dist/source.html
+          test -f dist/steam-game.html
+          test ! -e dist/arcade
           test ! -e dist/admin.html
           test ! -e dist/admin.js
           test -f 'cloud-functions/api/[[default]].js'
