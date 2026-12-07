@@ -48,7 +48,7 @@ test("marks English and Russian game metadata for Simplified Chinese translation
 
 test("localization exposes original descriptions and instructions", () => {
   const row = {
-    title: "Game",
+    title: "游戏",
     description: "一款游戏。",
     instructions: "Move with WASD.",
     localized_json: JSON.stringify({
