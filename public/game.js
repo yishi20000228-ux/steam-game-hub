@@ -65,7 +65,7 @@
         </section>
 
         <nav class="detail-section-nav" aria-label="详情页导航">
-          <a href="#overview">游戏介绍</a><a href="#instructions">操作说明</a>
+          <a href="#overview">简介</a><a href="#instructions">操作说明</a>
         </nav>
 
         <div class="detail-content-grid detail-content-grid-single">
