@@ -71,7 +71,7 @@ function parseTags(value) {
 
 function inferGamePlatforms(item = {}, sourceSlug = "", catalogUrl = "") {
   const slug = cleanString(sourceSlug || item.source_slug, 50).toLowerCase();
-  const urls = [catalogUrl, item.catalog_url, item.source_url, item.url, item.download_url, item.file_url, item.apk_url,
+  const urls = [catalogUrl, item.catalog_url, item.source_url, item.url, item.download_url, item.file_url, item.apk_url, item.file_hints,
     ...(Array.isArray(item.downloads) ? item.downloads.flatMap(d => [d.url, d.file_url, d.file_name, d.filename, d.mime_type]) : []),
     item.file_name, item.filename, item.file_type, item.mime_type].filter(Boolean).map(String);
   const text = [
@@ -1391,7 +1391,9 @@ function parseJsonCatalog(body, source, base) {
     const rawTagValues = [v.tags,v.genres,v.categories,v.keywords,v.genre,...embeddedTerms].flatMap((value) => Array.isArray(value) ? value : (value ? [value] : []));
     const itemTags = rawTagValues.map((value) => typeof value === "string" ? value : (value?.name || value?.label || value?.title || value?.description || "")).filter(Boolean);
     const itemCategory = get(v,["category_name","categoryName","category","genre_name","genreName"]) || embeddedTerms.find((term) => term?.taxonomy === "category")?.name || (Array.isArray(v.categories) ? (v.categories[0]?.name || "") : "");
-    if(title.length>=2&&raw){
+    const rawPath = String(raw || "").split(/[?#]/)[0];
+    const isDownloadAsset = /\.(?:apk|xapk|apkm|apks|obb|zip|7z|rar|iso|exe|msi|dmg|pkg)(?:$|\.)/i.test(rawPath);
+    if(title.length>=2&&raw&&!isDownloadAsset){
       const u=safeHttpsUrl(absoluteUrl(raw,base),true);
       if(u&&hostAllowed(u,hosts)&&u.pathname!=="/"&&!/^(首页|home|登录|注册|更多|搜索|分类|游戏大全|下载|播放|下一页|上一页)$/i.test(title)){
         const img=get(v,imageKeys) || embeddedImage;
