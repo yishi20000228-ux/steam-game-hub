@@ -42,6 +42,7 @@ test("BYRUTOR allows only known torrent hosts and validated magnet hashes", () =
   const hosts=getSourceDownloadHosts("byrut",["byrutgame.org"],[]);
   assert.deepEqual(hosts.sort(),["byrutgame.org","l.utorria.ru"].sort());
   assert.equal(normalizeDownloadTarget("byrut","magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567","https://byrutgame.org/game.html",hosts,"Magnet")?.type,"magnet");
+  assert.equal(normalizeDownloadTarget("byrut","https://byrutgame.org/index.php?do=download&id=220181&magnet=1","https://byrutgame.org/game.html",hosts,"Скачать по magnet-ссылке")?.type,"magnet");
   assert.equal(normalizeDownloadTarget("byrut","https://l.utorria.ru/download/244/?i=abc","https://byrutgame.org/game.html",hosts,"Скачать торрент")?.type,"torrent");
   assert.equal(normalizeDownloadTarget("byrut","https://byrutgame.org/files/game.zip","https://byrutgame.org/game.html",hosts,"Скачать без торрента")?.type,"direct");
   assert.equal(normalizeDownloadTarget("byrut","https://evil.example/game.zip","https://byrutgame.org/game.html",hosts,"Download"),null);
