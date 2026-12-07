@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const worker = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8");
+const home = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const steamPage = readFileSync(new URL("../public/steam.html", import.meta.url), "utf8");
 
 test("game search SELECT has no dangling comma before FROM", () => {
   const match = worker.match(/const stmt = env\.DB\.prepare\(\`([\s\S]*?)\`\)\.bind\(\.\.\.binds, limit, offset\);/);
@@ -19,4 +22,11 @@ test("search and health share the same active BYRUTOR detail-page filter", () =>
   assert.match(worker, /isLikelyDetailUrl\(source\.slug,u\.href\)/);
   assert.match(worker, /isLikelyDetailUrl\(source\.slug, url\.href\)/);
   assert.match(worker, /!isLikelyDetailUrl\("byrut", sourceUrl\.href\)\) continue/);
+});
+
+test("Steam remains a single direct external store entry", () => {
+  assert.match(home, /href="https:\/\/store\.steampowered\.com\/" target="_blank"/);
+  assert.doesNotMatch(app, /steamStoreLink\.href\s*=/);
+  assert.match(steamPage, /href="https:\/\/store\.steampowered\.com\/" target="_blank"/);
+  assert.doesNotMatch(steamPage, /steam-search-form|\/api\/steam\//);
 });
