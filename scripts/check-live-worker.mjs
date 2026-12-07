@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 
-const configuredOrigin = process.env.WORKER_ORIGIN || process.env.CLOUDFLARE_WORKER_ORIGIN || "";
+const configuredOrigin = process.env.WORKER_ORIGIN || process.env.CLOUDFLARE_WORKER_ORIGIN || "https://steam-game-hub.yishi2000228.workers.dev";
 if (!configuredOrigin) {
   throw new Error("WORKER_ORIGIN is not configured. Set the repository Actions variable WORKER_ORIGIN to the exact deployed Cloudflare Worker HTTPS origin.");
 }
