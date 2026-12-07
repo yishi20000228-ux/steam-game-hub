@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101321">
-  <meta name="description" content="搜索多个游戏资源站，统一查看游戏信息、标签和授权下载入口。">
+  <meta name="description" content="搜索游戏简体中文名称、原名、介绍和标签，查看本站可用下载资源。">
   <title>GAME RESOURCE HUB · 游戏资源聚合搜索</title>
-  <link rel="stylesheet" href="/styles.css?v=20261207-mobile-byrut">
+  <link rel="stylesheet" href="/styles.css?v=20261207-ui-zh">
 </head>
 <body>
   <header class="hero">
@@ -14,22 +14,13 @@
     <div class="hero-inner">
       <div class="eyebrow">DISCOVER · SEARCH · PLAY</div>
       <h1>发现下一款想玩的游戏</h1>
-      <p class="hero-subtitle">一个搜索框，聚合搜索多个游戏资源站，统一查看游戏详情与资源信息</p>
+      <p class="hero-subtitle">一个搜索框，搜索游戏资料与本站可用下载。Steam 商店独立入口。</p>
       <form class="search-bar" id="search-form">
-        <label class="select-wrap" for="type-select">
-          <select id="type-select" aria-label="游戏类型">
-            <option value="all">全部类型</option>
-            <option value="pc">PC 游戏</option>
-            <option value="mobile">手机游戏</option>
-          </select>
-        </label>
-        
-        <input id="search-input" type="search" placeholder="输入游戏名称 / 英文名 / 标签 / 简介" autocomplete="off">
+        <input id="search-input" type="search" placeholder="输入游戏名称 / 原名 / 标签 / 简介" autocomplete="off">
         <button class="search-submit" type="submit" aria-label="搜索游戏">搜索游戏</button>
         <a class="steam-store-link" id="steam-store-link" href="/steam.html">Steam 商店入口 ↗</a>
       </form>
       <nav class="tag-row" id="tag-row" aria-label="常用标签"></nav>
-      <div class="source-directory" id="source-directory" aria-label="资源站直达" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px"></div>
       <div class="hero-tools">
         <span class="small-status" id="api-status">正在连接搜索数据库…</span>
 
@@ -40,9 +31,9 @@
   <main class="main-content">
     <section class="results-head">
       <div>
-        <div class="section-kicker">EXPLORE THE GAME CATALOG</div>
+        <div class="section-kicker">EXPLORE GAMES</div>
         <h2 id="results-title">探索游戏</h2>
-        <p id="results-description">聚合搜索免费游戏资源站；Steam 商店独立浏览，不混入免费资源结果。</p>
+        <p id="results-description">搜索游戏资料与本站可用下载资源；Steam 商店独立浏览。</p>
       </div>
       <div class="result-count" id="result-count">0 款游戏</div>
     </section>
@@ -62,6 +53,6 @@
   </footer>
 
 
-  <script src="/app.js?v=20261207-unified-search" defer></script>
+  <script src="/app.js?v=20261207-zh-clean" defer></script>
 </body>
 </html>
