@@ -12,7 +12,7 @@
   const apiStatus = $("api-status");
 
   const popularTags = ["动作", "RPG", "射击", "冒险", "模拟", "经营", "休闲", "开放世界"];
-  const platformOnlyTags = new Set(["PC", "Windows", "Mobile", "手机游戏", "手机", "安卓游戏", "手游", "Android"]);
+  const platformOnlyTags = new Set(["PC", "Windows", "Mobile", "手机游戏", "手机", "安卓游戏", "手游", "Android", "PC游戏", "电脑游戏"]);
   let page = 1;
   let activeTag = new URLSearchParams(location.search).get("tag") || "";
   let debounceTimer = null;
@@ -52,18 +52,12 @@
     let seed = 0;
     for (let i = 0; i < seedText.length; i++) seed = (seed * 31 + seedText.charCodeAt(i)) >>> 0;
     const palette = seed % 6;
-    const category = String(game.category || "游戏");
-    const glyph = /赛车|竞速|驾驶|汽车/.test(category) ? "🏁"
-      : /射击|动作|格斗/.test(category) ? "⚔️"
-      : /益智|解谜|棋牌/.test(category) ? "🧩"
-      : /体育|运动/.test(category) ? "🏆"
-      : /怀旧|街机|模拟器/.test(category) ? "🕹️" : "🎮";
+      const glyph = "🎮";
     return `<div class="cover-fallback generated-cover generated-cover-p${palette}" role="img" aria-label="${escapeHtml(game.title)} 自动生成封面">
       <span class="generated-cover-brand">SGH <i>／</i> GAME LIBRARY</span>
       <span class="generated-cover-orbit" aria-hidden="true"></span>
       <span class="generated-cover-emblem" aria-hidden="true">${glyph}</span>
       <strong class="generated-cover-title">${escapeHtml(game.title)}</strong>
-      <span class="generated-cover-meta">${escapeHtml(category)}</span>
       <span class="generated-cover-foot">STEAM GAME HUB</span>
     </div>`;
   }
@@ -76,12 +70,8 @@
     const tags = visibleTags(game.tags).map((tag) =>
       `<button class="game-tag" type="button" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`
     ).join("");
-    const downloadId = Number(game.first_download_id || 0);
-    const hasDownload = Number.isInteger(downloadId) && downloadId > 0;
     const detailUrl = `/game.html?slug=${encodeURIComponent(game.slug)}`;
-    const actions = hasDownload
-      ? `<a class="action-btn primary" href="/api/download/${downloadId}">本站下载</a><a class="action-btn" href="${detailUrl}">游戏介绍</a>`
-      : `<a class="action-btn primary" href="${detailUrl}">游戏介绍</a>`;
+    const actions = `<a class="action-btn primary" href="${detailUrl}">查看详情</a>`;
     const original = originalName(game);
 
     return `<article class="game-card">
@@ -117,7 +107,7 @@
       const total = Number(data.total || 0);
       resultCount.textContent = `${total} 款游戏`;
       resultsTitle.textContent = query ? `“${query}”的搜索结果` : activeTag ? `标签：${activeTag}` : "精选游戏";
-      resultDescription.textContent = "搜索简体中文名称、原名、游戏介绍和标签。Steam 商店为独立入口。";
+      resultDescription.textContent = "搜索简体中文名称、原名、游戏介绍和标签。";
       apiStatus.textContent = "游戏库已连接";
       grid.innerHTML = items.length
         ? items.map(cardHtml).join("")

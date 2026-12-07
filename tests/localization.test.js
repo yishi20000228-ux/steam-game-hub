@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { containsCyrillic, parseGameTranslations, localizeGameRow } from "../src/localization.js";
+import { containsCyrillic, needsSimplifiedChinese, parseGameTranslations, localizeGameRow } from "../src/localization.js";
 
 test("detects Russian Cyrillic text without classifying Chinese or English", () => {
   assert.equal(containsCyrillic("Ведьмак 3"), true);
@@ -33,4 +33,11 @@ test("uses translated title and description while retaining original title", () 
   assert.equal(game.category, "角色扮演");
   assert.deepEqual(game.tags, ["开放世界", "角色扮演"]);
   assert.equal("localized_json" in game, false);
+});
+
+test("marks English and Russian game metadata for Simplified Chinese translation", () => {
+  assert.equal(needsSimplifiedChinese("Ведьмак 3"), true);
+  assert.equal(needsSimplifiedChinese("The Witcher 3"), true);
+  assert.equal(needsSimplifiedChinese("一款开放世界角色扮演游戏"), false);
+  assert.equal(needsSimplifiedChinese("巫师 3 The Witcher"), false);
 });
