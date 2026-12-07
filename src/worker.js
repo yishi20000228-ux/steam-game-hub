@@ -1,4 +1,4 @@
-import { buildSourceCatalogUrls, buildSourceSitemapUrls, getSourceAdapterSelectors, isCatalogListingUrl, isLikelyDetailUrl } from "./source-adapters.js";
+import { buildSourceCatalogUrls, buildSourceSitemapUrls, getSourceAdapterSelectors, isCatalogListingUrl, isLikelyDetailUrl, sourceIsMetadataOnly } from "./source-adapters.js";
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const MAX_IMPORT_BYTES = 1_000_000;
@@ -1455,7 +1455,7 @@ function parseJsonCatalog(body, source, base) {
           const rawUrl = typeof entry === "string" ? entry : get(entry, ["url","download_url","downloadUrl","file_url","fileUrl","apk_url","apkUrl","href","link"]);
           if (!rawUrl) continue;
           const fileUrl = safeHttpsUrl(absoluteUrl(rawUrl, base));
-          if (!fileUrl || !source.download_links_authorized || !hostAllowed(fileUrl, downloadHosts)) continue;
+          if (!fileUrl || sourceIsMetadataOnly(source.slug) || !source.download_links_authorized || !hostAllowed(fileUrl, downloadHosts)) continue;
           let inferredName = fileUrl.pathname.split("/").filter(Boolean).pop() || (title + ".zip");
           try { inferredName = decodeURIComponent(inferredName); } catch {}
           const entryName = (typeof entry === "object" ? get(entry, fileNameKeys) : "") || fileName;
@@ -1918,7 +1918,7 @@ async function parseHtmlMetadata(response, base) {
 
 async function parseHtmlDownloads(response, base, source) {
   const hosts = parseJsonArray(source.download_hosts_json);
-  if (!hosts.length || !source.download_links_authorized) return [];
+  if (!hosts.length || sourceIsMetadataOnly(source.slug) || !source.download_links_authorized) return [];
   const found = [];
   let current = null;
   const rewriter = new HTMLRewriter().on("a[href]", {
@@ -2023,8 +2023,7 @@ async function findNextCatalogPage(body, source, currentUrl) {
             current.rel.split(/\s+/).includes("next") ||
             /(^|\s)(next|next-page|pagination-next|older|page-next)(\s|$)/.test(current.cls) ||
             /下一页|下页|next|older posts/i.test(current.label);
-          if (isNext && url && hostAllowed(url, hosts) && url.href !== currentUrl &&
-              !isCatalogListingUrl(source.slug, url.href) === false) {
+          if (isNext && url && hostAllowed(url, hosts) && url.href !== currentUrl) {
             nextUrl = url.href;
           }
           current = null;
