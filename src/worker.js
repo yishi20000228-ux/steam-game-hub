@@ -1,5 +1,5 @@
 import { buildSourceCatalogUrls, buildSourceSitemapUrls, getSourceAdapterSelectors, isCatalogListingUrl, isLikelyDetailUrl, sourceAllowsDownloadLinks, getSourceDownloadHosts, isKnownCloudShareUrl } from "./source-adapters.js";
-import { needsSimplifiedChinese, parseGameTranslations, localizeGameRow } from "./localization.js";
+import { containsCyrillic, needsSimplifiedChinese, parseGameTranslations, localizeGameRow } from "./localization.js";
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const MAX_IMPORT_BYTES = 1_000_000;
@@ -2223,7 +2223,9 @@ async function enrichSteamMetadata(game, env) {
   const query = cleanString(game.title_en || game.title, 100);
   if (!query) return null;
   const searchUrl = new URL("https://store.steampowered.com/api/storesearch/");
-  searchUrl.search = new URLSearchParams({ term: query, l: "schinese", cc: "cn" }).toString();
+  // Match the source-language title first; request Simplified Chinese only from appdetails.
+  const searchLanguage = containsCyrillic(query) ? "ru" : "english";
+  searchUrl.search = new URLSearchParams({ term: query, l: searchLanguage, cc: "cn" }).toString();
   const searchResponse = await fetch(searchUrl, { headers: { Accept: "application/json", "User-Agent": "SteamGameHub/1.0" } });
   if (!searchResponse.ok) return null;
   const searchData = await searchResponse.json();
@@ -2246,7 +2248,7 @@ async function enrichSteamMetadata(game, env) {
   const cover = image && hostAllowed(image, imageHosts) ? image.href : null;
   const genres = Array.isArray(data.genres) ? data.genres.map((item) => item.description).filter(Boolean) : [];
   const categories = Array.isArray(data.categories) ? data.categories.map((item) => item.description).filter(Boolean) : [];
-  return { description: cleanString(data.short_description || data.detailed_description || "", 5000), cover_url: cover, tags: [...genres, ...categories].slice(0,30), category: genres[0] || "", provider: "steam" };
+  return { title: cleanString(data.name || "", 200), description: cleanString(data.short_description || data.detailed_description || "", 5000), cover_url: cover, tags: [...genres, ...categories].slice(0,30), category: genres[0] || "", provider: "steam" };
 }
 
 async function enrichSteamGridArtwork(game, env) {
@@ -2311,7 +2313,7 @@ async function translateToSimplifiedChinese(value) {
 async function enrichMissingGameTranslations(env, limit = 3) {
   if (!env.DB) return { translated: 0, examined: 0 };
   const rows = await env.DB.prepare(`
-    SELECT g.id, g.title, g.description, g.instructions, g.category,
+    SELECT g.id, g.title, g.title_en, g.game_type, g.description, g.instructions, g.category,
       COALESCE(g.localized_json,'{}') AS localized_json,
       (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags
     FROM games g
@@ -2351,7 +2353,29 @@ async function enrichMissingGameTranslations(env, limit = 3) {
     let failed = false;
     if (candidate) {
       const [key, value, originalKey] = candidate;
-      const result = await translateToSimplifiedChinese(value);
+      let preferredTranslation = "";
+      if (row.game_type === "pc" && (key === "title" || key === "description")) {
+        const checkedAt = Date.parse(localized.steam_metadata_checked_at || "");
+        if (!localized.steam_metadata || !Number.isFinite(checkedAt) || Date.now() - checkedAt > 86400000) {
+          try {
+            const steamMetadata = await enrichSteamMetadata(row, env);
+            localized.steam_metadata = {
+              title: cleanString(steamMetadata?.title || "", 200),
+              description: cleanString(steamMetadata?.description || "", 5000)
+            };
+          } catch (error) {
+            console.warn("Steam Chinese localization lookup failed:", row.title, error?.message || error);
+            localized.steam_metadata = { title: "", description: "" };
+          }
+          localized.steam_metadata_checked_at = new Date().toISOString();
+        }
+        preferredTranslation = key === "title"
+          ? localized.steam_metadata?.title || ""
+          : localized.steam_metadata?.description || "";
+      }
+      const result = preferredTranslation && !needsSimplifiedChinese(preferredTranslation)
+        ? preferredTranslation
+        : await translateToSimplifiedChinese(value);
       if (result) {
         localized[key] = result;
         localized[originalKey] = value;
