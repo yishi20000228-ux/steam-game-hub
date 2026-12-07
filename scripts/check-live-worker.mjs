@@ -1,6 +1,15 @@
 import { setTimeout as delay } from "node:timers/promises";
 
-const origin = (process.env.WORKER_ORIGIN || "https://steam-game-hub.yishi2000228.workers.dev").replace(/\/+$/, "");
+const configuredOrigin = process.env.WORKER_ORIGIN || process.env.CLOUDFLARE_WORKER_ORIGIN || "";
+if (!configuredOrigin) {
+  throw new Error("WORKER_ORIGIN is not configured. Set the repository Actions variable WORKER_ORIGIN to the exact deployed Cloudflare Worker HTTPS origin.");
+}
+const parsedOrigin = new URL(configuredOrigin);
+if (parsedOrigin.protocol !== "https:" || parsedOrigin.username || parsedOrigin.password ||
+    parsedOrigin.pathname !== "/" || parsedOrigin.search || parsedOrigin.hash) {
+  throw new Error("WORKER_ORIGIN must be an HTTPS origin without a path, query, or credentials.");
+}
+const origin = parsedOrigin.origin.replace(/\/+$/, "");
 const expectedVersion = "3.0.3";
 const attempts = 12;
 let lastHealth = null;
