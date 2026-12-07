@@ -332,6 +332,7 @@ Important: the EdgeOne entry improves the client-to-site route only when the pro
 - `platform`：目标平台，例如 `android`、`windows`、`linux`
 - `architecture`：CPU 架构，例如 `arm64-v8a`、`x86_64`
 - `sha256`：文件的 64 位 SHA-256 十六进制校验值
+- `package_name`：Android 应用包名，例如 `com.example.game`
 - `size_bytes`：文件大小（字节）
 
 旧版 D1 数据库会在升级后通过一次性增量迁移增加上述元数据列；不会重建现有游戏数据。普通搜索和详情读取不会重复执行迁移写入。
