@@ -927,7 +927,10 @@ async function importGames(env, items) {
     const titleEn = cleanString(item.title_en, 200);
     const existingSourceGame = await env.DB.prepare("SELECT g.slug FROM game_sources gs JOIN games g ON g.id=gs.game_id WHERE gs.source_slug='byrut' AND gs.source_url=? LIMIT 1").bind(sourceUrl.href).first();
     const slug = cleanString(existingSourceGame?.slug, 80) || cleanString(item.slug, 80) || stableSlug(title, titleEn);
-    const type = normalizeImportedGameType(item.game_type);
+    const platforms = Array.isArray(item.platforms) && item.platforms.length
+      ? item.platforms
+      : inferGamePlatforms(item, item.source_slug, item.catalog_url || item.source_url);
+    const type = platforms.includes("mobile") ? "mobile" : normalizeImportedGameType(item.game_type);
     const rawCoverUrl = item.cover_url ? safeHttpsUrl(item.cover_url) : null;
     const coverSourceSlug = cleanString(item.cover_source_slug || item.source_slug, 50).toLowerCase() || null;
     const coverSource = coverSourceSlug ? await getSource(env, coverSourceSlug) : null;
@@ -942,7 +945,7 @@ async function importGames(env, items) {
         normalizePlayUrl(item.play_url), item.embed_allowed ? 1 : 0).run();
     const game = await env.DB.prepare("SELECT id FROM games WHERE slug=?").bind(slug).first();
     if (!game) continue;
-    const platforms = inferGamePlatforms(item, item.source_slug, item.catalog_url || item.source_url);
+    // Reuse the platform evidence used to classify the game record above.
     const rawTags = Array.isArray(item.tags) ? item.tags : parseTags(item.tags);
     const fileText = [item.file_name,item.filename,item.file_type,item.mime_type,item.download_url,item.file_url,item.apk_url,item.file_hints,item.archive_contents,item.inner_files,item.file_list,
       ...(Array.isArray(item.downloads)?item.downloads.flatMap(d=>[d.file_name,d.filename,d.mime_type,d.url,d.file_url,d.file_hints,d.archive_contents]):[])].filter(Boolean).join(" ").toLowerCase();
