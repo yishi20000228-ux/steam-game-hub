@@ -1,4 +1,5 @@
 import { buildSourceCatalogUrls, buildSourceSitemapUrls, getSourceAdapterSelectors, isCatalogListingUrl, isLikelyDetailUrl, sourceAllowsDownloadLinks, getSourceDownloadHosts, isKnownCloudShareUrl } from "./source-adapters.js";
+import { containsCyrillic, parseGameTranslations, localizeGameRow } from "./localization.js";
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const MAX_IMPORT_BYTES = 1_000_000;
@@ -151,18 +152,12 @@ async function searchGames(request, env, ctx) {
   await ensureCatalogSeed(request, env);
   const q = cleanString(url.searchParams.get("q"), 100);
   const tag = cleanString(url.searchParams.get("tag"), 40);
-  const type = cleanString(url.searchParams.get("type"), 10);
   const sourceSlug = cleanString(url.searchParams.get("source"), 50).toLowerCase();
   const page = Math.max(1, Math.min(1000, Number(url.searchParams.get("page")) || 1));
   const limit = Math.max(1, Math.min(40, Number(url.searchParams.get("limit")) || 24));
   const offset = (page - 1) * limit;
   const where = ["g.status = 'published'", "g.game_type NOT IN ('online','retro')", "EXISTS (SELECT 1 FROM game_sources free_gs JOIN sources free_s ON free_s.slug=free_gs.source_slug WHERE free_gs.game_id=g.id AND free_s.slug NOT IN ('steam','vmos') AND free_s.kind NOT IN ('online','retro') AND free_s.enabled=1)"];
   const binds = [];
-  if (type === "mobile") { where.push("(g.game_type='mobile' OR EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='mobile')) AND NOT EXISTS (SELECT 1 FROM game_sources pgs JOIN sources ps ON ps.slug=pgs.source_slug WHERE pgs.game_id=g.id AND ps.kind='pc')"); }
-  else if (type === "pc") { where.push("(EXISTS (SELECT 1 FROM game_platforms gp WHERE gp.game_id=g.id AND gp.platform='pc') OR (g.game_type='pc' AND NOT EXISTS (SELECT 1 FROM game_platforms mobile_gp WHERE mobile_gp.game_id=g.id AND mobile_gp.platform='mobile')))"); }
-
-  else if (ALLOWED_GAME_TYPES.has(type)) { where.push("g.game_type = ?"); binds.push(type); }
-  else { where.push("g.game_type NOT IN ('online','retro')"); }
   if (sourceSlug) { where.push("EXISTS (SELECT 1 FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND s.slug=?)"); binds.push(sourceSlug); }
   if (tag) {
     where.push("EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id = gt.tag_id WHERE gt.game_id = g.id AND lower(t.name) = lower(?))");
@@ -171,41 +166,39 @@ async function searchGames(request, env, ctx) {
   if (q) {
     // LIKE 同时覆盖中文、英文、短词和部分词匹配，避免 FTS 对中文整句搜索漏结果。
     const like = `%${q}%`;
-    where.push("(g.title LIKE ? OR g.title_en LIKE ? OR g.description LIKE ? OR g.instructions LIKE ? OR g.category LIKE ? OR EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id AND t.name LIKE ?) OR EXISTS (SELECT 1 FROM game_sources qgs JOIN sources qs ON qs.slug=qgs.source_slug WHERE qgs.game_id=g.id AND (qs.name LIKE ? OR qgs.source_url LIKE ?)) OR EXISTS (SELECT 1 FROM downloads qd JOIN game_sources qdgs ON qdgs.id=qd.game_source_id WHERE qdgs.game_id=g.id AND (qd.file_name LIKE ? OR qd.version LIKE ? OR qd.package_name LIKE ?)))");
-    binds.push(like, like, like, like, like, like, like, like, like, like, like);
+    where.push("(g.title LIKE ? OR g.title_en LIKE ? OR g.description LIKE ? OR g.instructions LIKE ? OR g.category LIKE ? OR g.localized_json LIKE ? OR EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id AND t.name LIKE ?) OR EXISTS (SELECT 1 FROM game_sources qgs JOIN sources qs ON qs.slug=qgs.source_slug WHERE qgs.game_id=g.id AND (qs.name LIKE ? OR qgs.source_url LIKE ?)) OR EXISTS (SELECT 1 FROM downloads qd JOIN game_sources qdgs ON qdgs.id=qd.game_source_id WHERE qdgs.game_id=g.id AND (qd.file_name LIKE ? OR qd.version LIKE ? OR qd.package_name LIKE ?)))");
+    binds.push(like, like, like, like, like, like, like, like, like, like, like, like);
   }
   const whereSql = where.join(" AND ");
   const count = await env.DB.prepare(`SELECT COUNT(*) AS total FROM games g WHERE ${whereSql}`).bind(...binds).first();
   const stmt = env.DB.prepare(`
-    SELECT g.id, g.slug, g.title, g.title_en, substr(g.description, 1, 240) AS description, g.cover_url, g.category,
+    SELECT g.id, g.slug, g.title, g.title_en, substr(g.description, 1, 240) AS description, g.localized_json, g.cover_url, g.category,
       CASE WHEN EXISTS (SELECT 1 FROM game_platforms pm WHERE pm.game_id=g.id AND pm.platform='mobile')
       AND NOT EXISTS (SELECT 1 FROM game_sources mgs JOIN sources ms ON ms.slug=mgs.source_slug WHERE mgs.game_id=g.id AND ms.kind='pc')
       THEN 'mobile' ELSE g.game_type END AS game_type,
-      (SELECT GROUP_CONCAT(gp.platform, '|') FROM game_platforms gp WHERE gp.game_id=g.id) AS platforms,
       g.play_url, g.embed_allowed, g.updated_at,
       (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags,
-      (SELECT GROUP_CONCAT(DISTINCT s.name) FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1) AS source_names,
-      (SELECT GROUP_CONCAT(s.name || '::' || gs.source_url, '|||') FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1) AS source_links,
-      (SELECT COUNT(*) FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id WHERE gs.game_id=g.id AND d.status='active' AND d.is_authorized=1) AS download_count,
-      (SELECT MIN(d.id) FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id WHERE gs.game_id=g.id AND d.status='active' AND d.is_authorized=1) AS first_download_id
+      (SELECT COUNT(*) FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources ds ON ds.slug=gs.source_slug WHERE gs.game_id=g.id AND ds.enabled=1 AND d.status='active' AND d.is_authorized=1) AS download_count,
+      (SELECT MIN(d.id) FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources ds ON ds.slug=gs.source_slug WHERE gs.game_id=g.id AND ds.enabled=1 AND d.status='active' AND d.is_authorized=1) AS first_download_id
     FROM games g WHERE ${whereSql}
     ORDER BY g.updated_at DESC, g.id DESC LIMIT ? OFFSET ?
   `).bind(...binds, limit, offset);
   const result = await stmt.all();
-  const items = (result.results || []).map((row) => ({
-    ...row,
-    cover: row.cover_url ? `/api/image/${row.id}` : null,
-    tags: row.tags ? row.tags.split("|").filter(value => value && !(row.game_type !== "mobile" && ["手机游戏","手机","安卓游戏","手游"].includes(value))) : [],
-    platforms: row.platforms ? row.platforms.split("|").filter(value => value && !(row.game_type !== "mobile" && value === "mobile")) : [],
-    sources: row.source_names ? row.source_names.split(",").filter(Boolean) : [],
-    source_links: row.source_links ? row.source_links.split("|||").map((entry) => { const i = entry.indexOf("::"); return i > 0 ? { name: entry.slice(0, i), url: entry.slice(i + 2) } : null; }).filter(Boolean) : [],
-    first_download_id: row.first_download_id || null,
-    download_count: Number(row.download_count || 0),
-  }));
+  const items = (result.results || []).map((row) => {
+    const rawTags = row.tags ? row.tags.split("|").filter(Boolean) : [];
+    const localized = localizeGameRow(row, rawTags);
+    const { localized_json, ...publicGame } = localized;
+    return {
+      ...publicGame,
+      cover: row.cover_url ? `/api/image/${row.id}` : null,
+      first_download_id: row.first_download_id || null,
+      download_count: Number(row.download_count || 0),
+    };
+  });
   let finalItems = items;
   let finalTotal = Number(count?.total || 0);
   // 只有用户明确筛选 Steam 时才调用 Steam 实时搜索；全站搜索必须保留多来源结果与站点搜索入口。
-  if (q && !items.length && !tag && sourceSlug === "steam" && (!type || type === "pc")) {
+  if (q && !items.length && !tag && sourceSlug === "steam") {
     try {
       const steamUrl = new URL("https://store.steampowered.com/api/storesearch/");
       steamUrl.search = new URLSearchParams({ term: q, l: "schinese", cc: "cn" }).toString();
@@ -217,14 +210,13 @@ async function searchGames(request, env, ctx) {
           description: "来自 Steam 商店的实时搜索结果。点击来源查看游戏详情。",
           cover: game.tiny_image || null, category: "Steam 商店", game_type: "pc",
           play_url: null, embed_allowed: 0, tags: [], sources: ["Steam 商店"],
-          source_links: [{ name: "Steam 商店", url: `https://store.steampowered.com/app/${Number(game.id)}/` }],
           first_download_id: null, download_count: 0, external: true
         }));
         finalTotal = finalItems.length;
       }
     } catch (error) { console.warn("Steam search fallback failed:", error.message); }
   }
-  const response = json({ items: finalItems, page, limit, total: finalTotal, query: q, tag, type }, 200, { "cache-control": "public, max-age=30, stale-while-revalidate=120" });
+  const response = json({ items: finalItems, page, limit, total: finalTotal, query: q, tag }, 200, { "cache-control": "public, max-age=30, stale-while-revalidate=120" });
   ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
   return response;
 }
@@ -240,30 +232,26 @@ async function getGame(slug, env, ctx, request) {
     FROM games g WHERE g.slug=? AND g.status='published'
   `).bind(slug).first();
   if (!row) return json({ error: "游戏不存在" }, 404);
-  const [platformRows, sourceRows, downloadRows] = await Promise.all([
-    env.DB.prepare("SELECT gp.platform FROM game_platforms gp WHERE gp.game_id=? AND NOT (gp.platform='mobile' AND EXISTS (SELECT 1 FROM game_sources pgs JOIN sources ps ON ps.slug=pgs.source_slug WHERE pgs.game_id=gp.game_id AND ps.kind='pc'))").bind(row.id).all(),
-    env.DB.prepare(`SELECT s.name, s.slug, s.kind, s.homepage, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1 ORDER BY s.name`).bind(row.id).all(),
-    env.DB.prepare(`SELECT d.id, d.upstream_url, d.file_name, d.mime_type, d.size_bytes, d.version, d.platform, d.architecture, d.sha256, d.package_name, s.name AS source_name, s.slug AS source_slug, s.feed_hosts_json, s.download_hosts_json FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all()
-  ]);
-  const platforms = (platformRows.results || []).map((entry) => entry.platform);
-  if (platforms.includes("mobile")) row.game_type = "mobile";
+  const downloadRows = await env.DB.prepare(`SELECT d.id, d.upstream_url, d.file_name, d.mime_type, d.size_bytes, d.version, d.platform, d.architecture, d.sha256, d.package_name, s.name AS source_name, s.slug AS source_slug, s.feed_hosts_json, s.download_hosts_json FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND s.enabled=1 AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all();
+  const rawTags = row.tags ? row.tags.split("|").filter(Boolean) : [];
+  const localized = localizeGameRow(row, rawTags);
+  const { localized_json, ...publicGame } = localized;
   // Never block a detail-page view on serial fetches to third-party game sites.
   // Scheduled metadata enrichment fills missing descriptions and covers in the background.
   const response = json({
-    ...row,
-    platforms,
-    description: row.description || "",
+    ...publicGame,
+    description: localized.description || "",
+    instructions: localized.instructions || "",
     cover: row.cover_url ? `/api/image/${row.id}` : null,
-    tags: row.tags ? row.tags.split("|").filter(value => value && !(platforms.includes("mobile") === false && ["手机游戏","手机","安卓游戏","手游"].includes(value))) : [],
-    sources: sourceRows.results || [],
+    tags: localized.tags || [],
     downloads: (downloadRows.results || []).map((download) => {
       const target = safeHttpsUrl(download.upstream_url);
       const allowedHosts = getSourceDownloadHosts(download.source_slug, parseJsonArray(download.feed_hosts_json), parseJsonArray(download.download_hosts_json));
       const directUrl = target && hostAllowed(target, allowedHosts) ? target.href : null;
       const downloadType = target && isKnownCloudShareUrl(download.source_slug, target.href) ? "cloud" : "direct";
       const { upstream_url, download_hosts_json, feed_hosts_json, source_slug, ...publicDownload } = download;
-      return { ...publicDownload, direct_url: directUrl, download_type: downloadType };
-    }).filter((download) => download.direct_url)
+      return { ...publicDownload, download_type: downloadType };
+    }).filter((download) => download.download_type !== "cloud" && download.id)
   }, 200, { "cache-control": "public, max-age=120, stale-while-revalidate=300" });
   ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
   return response;
@@ -330,13 +318,13 @@ async function downloadProxy(request, id, env) {
   const row = await env.DB.prepare(`
     SELECT d.*, s.slug AS source_slug, s.feed_hosts_json, s.download_hosts_json, s.request_referer, s.homepage
     FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug
-    WHERE d.id=? AND d.status='active' AND d.is_authorized=1
+    WHERE d.id=? AND s.enabled=1 AND d.status='active' AND d.is_authorized=1
   `).bind(id).first();
   if (!row) return json({ error: "下载资源不存在或未标记为已授权" }, 404);
   const target = safeHttpsUrl(row.upstream_url);
   const hosts = getSourceDownloadHosts(row.source_slug, parseJsonArray(row.feed_hosts_json), parseJsonArray(row.download_hosts_json));
   if (!target || !hostAllowed(target, hosts)) return json({ error: "下载源不在授权主机白名单中" }, 403);
-  if (isKnownCloudShareUrl(row.source_slug, target.href)) return Response.redirect(target.href, 302);
+  if (isKnownCloudShareUrl(row.source_slug, target.href)) return json({ error: "网盘分享不能通过本站直连下载" }, 400);
 
   const headers = new Headers({ "Accept": "*/*" });
   const range = request.headers.get("Range");
@@ -1234,6 +1222,14 @@ async function adminCollect(request, env) {
   return json({ ok: true, ...result });
 }
 
+async function ensureLocalizedJsonColumn(env) {
+  try {
+    await env.DB.prepare("SELECT localized_json FROM games LIMIT 0").run();
+  } catch {
+    await env.DB.prepare("ALTER TABLE games ADD COLUMN localized_json TEXT NOT NULL DEFAULT '{}'").run();
+  }
+}
+
 async function ensureDatabaseSchema(request, env) {
   if (!env.ASSETS || !env.DB?.exec) throw new Error("数据库初始化能力不可用：请检查 DB 和 ASSETS 绑定");
   // Once the versioned migration is complete, normal API requests must stay read-only.
@@ -1241,7 +1237,7 @@ async function ensureDatabaseSchema(request, env) {
   // exhausting D1 free-tier row-write quota even for ordinary searches.
   try {
     const migration = await env.DB.prepare("SELECT indexes_version FROM catalog_seed_state WHERE id=1").first();
-    if (migration?.indexes_version === "resource-manifest-v2") return;
+    if (migration?.indexes_version === "resource-manifest-v2") {\n      await ensureLocalizedJsonColumn(env);\n      return;\n    }
   } catch {
     // First-time or legacy database: continue through the one-time schema migration below.
   }
@@ -1289,7 +1285,7 @@ async function ensureDatabaseSchema(request, env) {
   )`).run();
   await env.DB.prepare("INSERT OR IGNORE INTO catalog_seed_state(id) VALUES (1)").run();
 
-  const state = await env.DB.prepare("SELECT indexes_version FROM catalog_seed_state WHERE id=1").first();
+  await ensureLocalizedJsonColumn(env);\n\n  const state = await env.DB.prepare("SELECT indexes_version FROM catalog_seed_state WHERE id=1").first();
   if (state?.indexes_version !== "resource-manifest-v1") {
     await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_games_status_updated_id ON games(status, updated_at DESC, id DESC)").run();
     try { await env.DB.prepare("ALTER TABLE games ADD COLUMN instructions TEXT NOT NULL DEFAULT ''").run(); }
@@ -2315,6 +2311,89 @@ async function enrichSteamGridArtwork(game, env) {
   return artwork ? { cover_url: artwork.url, provider:"steamgriddb" } : null;
 }
 
+
+const TRANSLATION_ENDPOINTS = [
+  "https://translate.argosopentech.com/translate",
+  "https://libretranslate.de/translate",
+  "https://translate.fedilab.app/translate"
+];
+
+async function translateRussianToChinese(value) {
+  const input = cleanString(value, 3000);
+  if (!input || !containsCyrillic(input)) return "";
+  for (const endpoint of TRANSLATION_ENDPOINTS) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6500);
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json", "accept": "application/json" },
+        body: JSON.stringify({ q: input, source: "ru", target: "zh", format: "text" }),
+        signal: controller.signal
+      });
+      if (!response.ok) continue;
+      const data = await response.json();
+      const translated = cleanString(data.translatedText || "", 5000);
+      if (translated && translated !== input) return translated;
+    } catch (error) {
+      console.warn("Public translation mirror unavailable:", endpoint, error.message);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  return "";
+}
+
+async function enrichMissingGameTranslations(env, limit = 1) {
+  if (!env.DB) return { translated: 0 };
+  const rows = await env.DB.prepare(`
+    SELECT g.id, g.title, g.description, g.instructions, g.category,
+      COALESCE(g.localized_json,'{}') AS localized_json,
+      (SELECT GROUP_CONCAT(t.name, '|') FROM game_tags gt JOIN tags t ON t.id=gt.tag_id WHERE gt.game_id=g.id) AS tags
+    FROM games g
+    WHERE g.status='published'
+      AND EXISTS (SELECT 1 FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND gs.source_slug='byrut' AND s.enabled=1)
+      AND COALESCE(json_extract(g.localized_json,'$.done'),0) != 1
+      AND (json_extract(g.localized_json,'$.retry_at') IS NULL OR datetime(json_extract(g.localized_json,'$.retry_at')) <= CURRENT_TIMESTAMP)
+    ORDER BY g.id ASC
+    LIMIT ?
+  `).bind(Math.max(1, Math.min(3, limit))).all();
+  let translatedCount = 0;
+  for (const row of (rows.results || [])) {
+    const localized = parseGameTranslations(row.localized_json);
+    let failed = false;
+    let foundRussian = false;
+    for (const [key, value] of [["title", row.title], ["description", row.description], ["instructions", row.instructions], ["category", row.category]]) {
+      if (!containsCyrillic(value) || localized[key]) continue;
+      foundRussian = true;
+      const result = await translateRussianToChinese(value);
+      if (!result) { failed = true; break; }
+      localized[key] = result;
+      if (key === "title") localized.original_title = row.title;
+    }
+    if (!failed && row.tags) {
+      const tagList = row.tags.split("|").filter(Boolean);
+      const translatedTags = [];
+      for (const tag of tagList.slice(0, 8)) {
+        if (!containsCyrillic(tag)) { translatedTags.push(tag); continue; }
+        foundRussian = true;
+        const result = await translateRussianToChinese(tag);
+        if (!result) { failed = true; break; }
+        translatedTags.push(result);
+      }
+      if (!failed && translatedTags.length) localized.tags = translatedTags.concat(tagList.slice(8));
+    }
+    localized.done = !failed;
+    if (failed) localized.retry_at = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();
+    else delete localized.retry_at;
+    if (!foundRussian) localized.done = true;
+    await env.DB.prepare("UPDATE games SET localized_json=? WHERE id=?")
+      .bind(JSON.stringify(localized), row.id).run();
+    if (!failed && foundRussian) translatedCount++;
+  }
+  return { translated: translatedCount, examined: (rows.results || []).length };
+}
+
 async function enrichMissingGameMetadata(env, limit = 2) {
   const due = await env.DB.prepare("SELECT g.id,g.title,g.title_en,g.description,g.cover_url,g.category,g.game_type,(SELECT COUNT(*) FROM game_tags gt WHERE gt.game_id=g.id) AS tag_count FROM games g LEFT JOIN game_metadata_state ms ON ms.game_id=g.id WHERE g.status='published' AND (g.description='' OR g.cover_url IS NULL OR NOT EXISTS (SELECT 1 FROM game_tags gx WHERE gx.game_id=g.id)) AND (ms.game_id IS NULL OR (ms.status IN ('pending','partial','error','running') AND ms.attempts<6 AND ms.next_retry_at<=CURRENT_TIMESTAMP)) ORDER BY CASE WHEN g.description='' THEN 0 ELSE 1 END,g.id LIMIT ?").bind(Math.max(1,Math.min(5,limit))).all();
   let processed = 0;
@@ -2761,6 +2840,7 @@ export default {
       await ensureCatalogSeed(seedRequest, env);
       await scheduleLiveCollection(env, ctx, { background: false });
       await enrichMissingGameMetadata(env, 2);
+      await enrichMissingGameTranslations(env, 1);
     })().catch((error) => {
       console.error("Scheduled collection dispatch failed:", error?.stack || error);
     }));
