@@ -1,4 +1,4 @@
-import { buildSourceCatalogUrls, buildSourceSitemapUrls, getSourceAdapterSelectors, isCatalogListingUrl, isLikelyDetailUrl, sourceIsMetadataOnly, sourceAllowsDownloadLinks, getSourceDownloadHosts, isKnownCloudShareUrl } from "./source-adapters.js";
+import { buildSourceCatalogUrls, buildSourceSitemapUrls, getSourceAdapterSelectors, isCatalogListingUrl, isLikelyDetailUrl, sourceAllowsDownloadLinks, getSourceDownloadHosts, isKnownCloudShareUrl } from "./source-adapters.js";
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const MAX_IMPORT_BYTES = 1_000_000;
