@@ -171,20 +171,20 @@
 
         <dialog class="source-viewer-dialog" id="source-viewer-dialog">
           <header class="source-viewer-header">
-            <div class="source-viewer-heading"><strong id="source-viewer-title">游戏加载中</strong><span id="source-viewer-status">游戏在本站内加载。如果空白或被拒绝，说明资源站可能禁止嵌入。</span></div>
+            <div class="source-viewer-heading"><strong id="source-viewer-title">游戏加载中</strong><span id="source-viewer-status">资源站页面通过本站代理加载，不会自动跳转到原站。</span></div>
             <div class="source-viewer-toolbar">
-              <a id="source-viewer-original" href="#" target="_blank" rel="noopener noreferrer" hidden>原站备用 ↗</a>
+              
               <button type="button" id="source-viewer-fullscreen">全屏</button>
               <button type="button" id="source-viewer-close">关闭 ×</button>
             </div>
           </header>
           <div class="source-viewer-frame-wrap">
-            <iframe id="source-viewer-frame" title="本站内游戏 / 资源站页面" loading="eager"
+            <iframe id="source-viewer-frame" title="本站代理的资源站页面" loading="eager"
               sandbox="allow-scripts allow-forms allow-pointer-lock allow-fullscreen allow-modals"
               allow="autoplay; fullscreen; gamepad; pointer-lock; clipboard-read; clipboard-write"
               allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
           </div>
-          <p class="source-viewer-note">如果源站禁止 iframe，可使用详情页提供的“直接打开游戏本体”链接；本站不会移除或绕过源站安全限制。</p>
+          <p class="source-viewer-note">如果源站禁止嵌入或代理访问失败，页面会提示无法加载；本站不会绕过源站的访问限制。</p>
         </dialog>
       `;
 
@@ -192,29 +192,18 @@
       const frame = root.querySelector("#source-viewer-frame");
       const viewerTitle = root.querySelector("#source-viewer-title");
       const viewerStatus = root.querySelector("#source-viewer-status");
-      const originalLink = root.querySelector("#source-viewer-original");
       root.addEventListener("click", (event) => {
         const trigger = event.target.closest("[data-frame-url]");
         if (!trigger) return;
         try {
           const rawUrl = trigger.dataset.frameUrl || "";
-          const localArcade = /^\/arcade\/[a-z0-9-]+\/index\.html$/i.test(rawUrl);
           const target = new URL(rawUrl, location.href);
-          if (localArcade) {
-            if (target.origin !== location.origin) throw new Error("本站游戏地址无效");
-          } else if (!["https:", "http:"].includes(target.protocol) || target.username || target.password) {
-            throw new Error("游戏入口地址无效");
+          if (target.origin !== location.origin || !target.pathname.startsWith("/api/source-proxy/")) {
+            throw new Error("来源页面必须通过本站代理打开");
           }
-          const isPlay = trigger.dataset.frameMode === "play";
           viewerTitle.textContent = trigger.dataset.frameTitle || game.title;
-          viewerStatus.textContent = isPlay
-            ? "正在本站内加载游戏；若源站拒绝嵌入，将留在本站并显示无法加载，不会跳转。"
-            : "正在本站内加载资源站详情页；源站禁止嵌入时不会自动跳转。";
-          originalLink.hidden = isPlay;
-          originalLink.href = target.href;
-          frame.setAttribute("sandbox", localArcade
-            ? "allow-scripts allow-pointer-lock allow-fullscreen allow-modals"
-            : "allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-fullscreen allow-modals");
+          viewerStatus.textContent = "正在本站内加载资源站页面；源站禁止访问或代理时不会跳转到外部网站。";
+          frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-fullscreen allow-modals");
           frame.src = target.href;
           viewer.showModal();
         } catch (error) {
