@@ -5,7 +5,8 @@ const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache
 const MAX_IMPORT_BYTES = 1_000_000;
 const MAX_IMPORT_GAMES = 500;
 const ALLOWED_GAME_TYPES = new Set(["pc", "mobile"]);
-export function normalizeImportedGameType(gameType) {
+export function normalizeImportedGameType(gameType, platforms = []) {
+  if (Array.isArray(platforms) && platforms.includes("mobile")) return "mobile";
   return ALLOWED_GAME_TYPES.has(gameType) ? gameType : "pc";
 }
 const SEARCHABLE_GAME_WHERE = "g.status = 'published' AND g.game_type NOT IN ('online','retro') AND EXISTS (SELECT 1 FROM game_sources eligible_gs JOIN sources eligible_s ON eligible_s.slug=eligible_gs.source_slug WHERE eligible_gs.game_id=g.id AND eligible_s.slug='byrut' AND eligible_s.enabled=1)"
@@ -930,7 +931,7 @@ async function importGames(env, items) {
     const platforms = Array.isArray(item.platforms) && item.platforms.length
       ? item.platforms
       : inferGamePlatforms(item, item.source_slug, item.catalog_url || item.source_url);
-    const type = platforms.includes("mobile") ? "mobile" : normalizeImportedGameType(item.game_type);
+    const type = normalizeImportedGameType(item.game_type, platforms);
     const rawCoverUrl = item.cover_url ? safeHttpsUrl(item.cover_url) : null;
     const coverSourceSlug = cleanString(item.cover_source_slug || item.source_slug, 50).toLowerCase() || null;
     const coverSource = coverSourceSlug ? await getSource(env, coverSourceSlug) : null;
