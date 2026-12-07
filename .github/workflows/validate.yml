@@ -20,6 +20,8 @@ jobs:
         run: node --test tests/source-adapters.test.js
       - name: Test download selection displays only the first verified torrent
         run: node --test tests/download-selection.test.js
+      - name: Test mobile and PC game type normalization
+        run: node --test tests/game-classification.test.js
       - name: Test game search SQL construction
         run: |
           node --test tests/search-query.test.js
