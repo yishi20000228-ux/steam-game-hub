@@ -68,7 +68,8 @@ for (let attempt = 1; attempt <= attempts; attempt++) {
     }
     lastError = "Worker not ready for version " + expectedVersion + ": " + JSON.stringify(lastHealth);
   } catch (error) {
-    lastError = error?.message || String(error);
+    const cause = error?.cause;
+    lastError = [error?.message || String(error), cause?.code, cause?.message].filter(Boolean).join(" | ");
   }
 
   console.log("Worker health attempt " + attempt + "/" + attempts + ": " + lastError);
