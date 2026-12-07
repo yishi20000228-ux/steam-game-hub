@@ -244,7 +244,7 @@ async function getGame(slug, env, ctx, request) {
   const [platformRows, sourceRows, downloadRows] = await Promise.all([
     env.DB.prepare("SELECT platform FROM game_platforms WHERE game_id=?").bind(row.id).all(),
     env.DB.prepare(`SELECT s.name, s.slug, s.kind, s.homepage, gs.source_url FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND (gs.source_url != s.homepage OR s.kind IN ('online','retro')) AND s.slug != 'steam' AND s.enabled=1 ORDER BY s.name`).bind(row.id).all(),
-    env.DB.prepare(`SELECT d.id, d.file_name, d.mime_type, d.size_bytes, s.name AS source_name FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all()
+    env.DB.prepare(`SELECT d.id, d.file_name, d.mime_type, d.size_bytes, d.version, d.platform, d.architecture, d.sha256, s.name AS source_name FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=? AND d.status='active' AND d.is_authorized=1 ORDER BY d.id`).bind(row.id).all()
   ]);
   const platforms = (platformRows.results || []).map((entry) => entry.platform);
   if (platforms.includes("mobile")) row.game_type = "mobile";
@@ -1030,10 +1030,12 @@ async function importGames(env, items) {
         gameSourceId = gs?.id;
       }
       if (!gameSourceId) { skippedDownloads++; continue; }
-      await env.DB.prepare(`INSERT INTO downloads(game_source_id,upstream_url,file_name,mime_type,size_bytes,is_authorized,status,updated_at)
-        VALUES (?,?,?,?,?,1,'active',CURRENT_TIMESTAMP)
-        ON CONFLICT(game_source_id,upstream_url) DO UPDATE SET file_name=excluded.file_name,mime_type=excluded.mime_type,size_bytes=excluded.size_bytes,is_authorized=1,status='active',updated_at=CURRENT_TIMESTAMP`)
-        .bind(gameSourceId, upstreamUrl.href, safeFilename(download.file_name || `${title}.zip`), cleanString(download.mime_type, 100) || "application/octet-stream", Number.isFinite(Number(download.size_bytes)) ? Number(download.size_bytes) : null).run();
+      const rawHash = cleanString(download.sha256, 64).replace(/^sha256[:\s]*/i, "").toLowerCase();
+      const sha256 = /^[a-f0-9]{64}$/.test(rawHash) ? rawHash : null;
+      await env.DB.prepare(`INSERT INTO downloads(game_source_id,upstream_url,file_name,mime_type,size_bytes,version,platform,architecture,sha256,is_authorized,status,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,1,'active',CURRENT_TIMESTAMP)
+        ON CONFLICT(game_source_id,upstream_url) DO UPDATE SET file_name=excluded.file_name,mime_type=excluded.mime_type,size_bytes=excluded.size_bytes,version=excluded.version,platform=excluded.platform,architecture=excluded.architecture,sha256=excluded.sha256,is_authorized=1,status='active',updated_at=CURRENT_TIMESTAMP`)
+        .bind(gameSourceId, upstreamUrl.href, safeFilename(download.file_name || `${title}.zip`), cleanString(download.mime_type, 100) || "application/octet-stream", Number.isFinite(Number(download.size_bytes)) ? Number(download.size_bytes) : null, cleanString(download.version, 64) || null, cleanString(download.platform, 32) || null, cleanString(download.architecture, 32) || null, sha256).run();
     }
     imported++;
   }
@@ -1225,7 +1227,7 @@ async function ensureDatabaseSchema(request, env) {
   // exhausting D1 free-tier row-write quota even for ordinary searches.
   try {
     const migration = await env.DB.prepare("SELECT indexes_version FROM catalog_seed_state WHERE id=1").first();
-    if (migration?.indexes_version === "search-v2-instructions") return;
+    if (migration?.indexes_version === "resource-manifest-v1") return;
   } catch {
     // First-time or legacy database: continue through the one-time schema migration below.
   }
@@ -1274,11 +1276,23 @@ async function ensureDatabaseSchema(request, env) {
   await env.DB.prepare("INSERT OR IGNORE INTO catalog_seed_state(id) VALUES (1)").run();
 
   const state = await env.DB.prepare("SELECT indexes_version FROM catalog_seed_state WHERE id=1").first();
-  if (state?.indexes_version !== "search-v2-instructions") {
+  if (state?.indexes_version !== "resource-manifest-v1") {
     await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_games_status_updated_id ON games(status, updated_at DESC, id DESC)").run();
     try { await env.DB.prepare("ALTER TABLE games ADD COLUMN instructions TEXT NOT NULL DEFAULT ''").run(); }
     catch (error) { if (!/duplicate column name/i.test(String(error?.message || error))) throw error; }
-    await env.DB.prepare("UPDATE catalog_seed_state SET indexes_version='search-v2-instructions',updated_at=CURRENT_TIMESTAMP WHERE id=1").run();
+    for (const column of [
+      "version TEXT",
+      "platform TEXT",
+      "architecture TEXT",
+      "sha256 TEXT"
+    ]) {
+      const name = column.split(" ")[0];
+      try { await env.DB.prepare(`ALTER TABLE downloads ADD COLUMN ${column}`).run(); }
+      catch (error) {
+        if (!/duplicate column name/i.test(String(error?.message || error))) throw error;
+      }
+    }
+    await env.DB.prepare("UPDATE catalog_seed_state SET indexes_version='resource-manifest-v1',updated_at=CURRENT_TIMESTAMP WHERE id=1").run();
   }
 }
 
@@ -1348,6 +1362,9 @@ function parseJsonCatalog(body, source, base) {
   const mimeKeys=["mime_type","mimeType","content_type","contentType"];
   const sizeKeys=["size_bytes","sizeBytes","file_size","fileSize","filesize","size"];
   const versionKeys=["version","game_version","gameVersion","app_version","appVersion","release"];
+  const platformKeys=["platform","platform_name","target_platform","targetPlatform","system"];
+  const architectureKeys=["architecture","arch","cpu_arch","cpuArch","abi"];
+  const hashKeys=["sha256","sha_256","checksum_sha256","checksum","hash"];
   const packageKeys=["package_name","packageName","android_package","application_id","applicationId"];
   const archiveKeys=["archive_contents","archiveContents","inner_files","innerFiles","file_list","fileList","contents"];
   const get=(o,keys)=>{
@@ -1388,6 +1405,10 @@ function parseJsonCatalog(body, source, base) {
         const packageName = get(v,packageKeys);
         const archiveContents = get(v,archiveKeys);
         const version = get(v,versionKeys);
+        const assetPlatform = get(v,platformKeys);
+        const architecture = get(v,architectureKeys);
+        const hashValue = get(v,hashKeys).replace(/^sha256[:\s]*/i, "").trim();
+        const sha256 = /^[a-f0-9]{64}$/i.test(hashValue) ? hashValue.toLowerCase() : "";
         const downloadHosts = parseJsonArray(source.download_hosts_json);
         const downloadEntries = [
           ...(Array.isArray(v.downloads) ? v.downloads : (v.downloads ? [v.downloads] : [])),
@@ -1424,16 +1445,24 @@ function parseJsonCatalog(body, source, base) {
           const entryName = typeof entry === "object" ? get(entry, fileNameKeys) : "";
           const entryMime = typeof entry === "object" ? get(entry, mimeKeys) : "";
           const entrySize = typeof entry === "object" ? sizeBytes(get(entry, sizeKeys)) : null;
+          const entryVersion = typeof entry === "object" ? get(entry, versionKeys) : "";
+          const entryPlatform = typeof entry === "object" ? get(entry, platformKeys) : "";
+          const entryArchitecture = typeof entry === "object" ? get(entry, architectureKeys) : "";
+          const entryHash = typeof entry === "object" ? get(entry, hashKeys).replace(/^sha256[:\s]*/i, "").trim() : "";
           downloads.push({
             source_slug: source.slug,
             url: fileUrl.href,
             file_name: safeFilename(entryName || inferredName),
             mime_type: cleanString(entryMime || mimeType, 100) || "application/octet-stream",
             size_bytes: entrySize || sizeBytes(get(v, sizeKeys)),
+            version: cleanString(entryVersion || version, 64),
+            platform: cleanString(entryPlatform || assetPlatform, 32),
+            architecture: cleanString(entryArchitecture || architecture, 32),
+            sha256: /^[a-f0-9]{64}$/i.test(entryHash) ? entryHash.toLowerCase() : sha256,
             authorized: true
           });
         }
-        found.push({title,description:cleanString(description,4000),instructions:cleanString(instructions,2000),cover_url:img?absoluteUrl(img,base):null,category:cleanString(itemCategory,60)||(source.kind==="online"?"在线游戏":source.kind==="retro"?"怀旧游戏":source.kind==="mobile"?"手机游戏":"未分类"),game_type:source.kind==="mobile"?"mobile":(source.kind==="online"||source.kind==="retro"?source.kind:"pc"),source_slug:source.slug,source_url:u.href,download_url:downloadUrl,file_name:fileName,mime_type:mimeType,size_bytes:sizeBytes(get(v,sizeKeys)),version,package_name:packageName,archive_contents:archiveContents,downloads,tags:parseTags(itemTags)});
+        found.push({title,description:cleanString(description,4000),instructions:cleanString(instructions,2000),cover_url:img?absoluteUrl(img,base):null,category:cleanString(itemCategory,60)||(source.kind==="online"?"在线游戏":source.kind==="retro"?"怀旧游戏":source.kind==="mobile"?"手机游戏":"未分类"),game_type:source.kind==="mobile"?"mobile":(source.kind==="online"||source.kind==="retro"?source.kind:"pc"),source_slug:source.slug,source_url:u.href,download_url:downloadUrl,file_name:fileName,mime_type:mimeType,size_bytes:sizeBytes(get(v,sizeKeys)),version,platform:assetPlatform,architecture,sha256,package_name:packageName,archive_contents:archiveContents,downloads,tags:parseTags(itemTags)});
       }
     }
     for(const x of Object.values(v))if(x&&typeof x==="object")walk(x,d+1);
