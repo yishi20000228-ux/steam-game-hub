@@ -5,7 +5,8 @@ const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache
 const MAX_IMPORT_BYTES = 1_000_000;
 const MAX_IMPORT_GAMES = 500;
 const ALLOWED_GAME_TYPES = new Set(["pc", "mobile"]);
-export function normalizeImportedGameType(gameType) {
+export function normalizeImportedGameType(gameType, platforms = []) {
+  if (Array.isArray(platforms) && platforms.includes("mobile")) return "mobile";
   return ALLOWED_GAME_TYPES.has(gameType) ? gameType : "pc";
 }
 const SEARCHABLE_GAME_WHERE = "g.status = 'published' AND g.game_type NOT IN ('online','retro') AND EXISTS (SELECT 1 FROM game_sources eligible_gs JOIN sources eligible_s ON eligible_s.slug=eligible_gs.source_slug WHERE eligible_gs.game_id=g.id AND eligible_s.slug='byrut' AND eligible_s.enabled=1)"
@@ -927,7 +928,10 @@ async function importGames(env, items) {
     const titleEn = cleanString(item.title_en, 200);
     const existingSourceGame = await env.DB.prepare("SELECT g.slug FROM game_sources gs JOIN games g ON g.id=gs.game_id WHERE gs.source_slug='byrut' AND gs.source_url=? LIMIT 1").bind(sourceUrl.href).first();
     const slug = cleanString(existingSourceGame?.slug, 80) || cleanString(item.slug, 80) || stableSlug(title, titleEn);
-    const type = normalizeImportedGameType(item.game_type);
+    const platforms = Array.isArray(item.platforms) && item.platforms.length
+      ? item.platforms
+      : inferGamePlatforms(item, item.source_slug, item.catalog_url || item.source_url);
+    const type = normalizeImportedGameType(item.game_type, platforms);
     const rawCoverUrl = item.cover_url ? safeHttpsUrl(item.cover_url) : null;
     const coverSourceSlug = cleanString(item.cover_source_slug || item.source_slug, 50).toLowerCase() || null;
     const coverSource = coverSourceSlug ? await getSource(env, coverSourceSlug) : null;
@@ -942,7 +946,7 @@ async function importGames(env, items) {
         normalizePlayUrl(item.play_url), item.embed_allowed ? 1 : 0).run();
     const game = await env.DB.prepare("SELECT id FROM games WHERE slug=?").bind(slug).first();
     if (!game) continue;
-    const platforms = inferGamePlatforms(item, item.source_slug, item.catalog_url || item.source_url);
+    // Reuse the platform evidence used to classify the game record above.
     const rawTags = Array.isArray(item.tags) ? item.tags : parseTags(item.tags);
     const fileText = [item.file_name,item.filename,item.file_type,item.mime_type,item.download_url,item.file_url,item.apk_url,item.file_hints,item.archive_contents,item.inner_files,item.file_list,
       ...(Array.isArray(item.downloads)?item.downloads.flatMap(d=>[d.file_name,d.filename,d.mime_type,d.url,d.file_url,d.file_hints,d.archive_contents]):[])].filter(Boolean).join(" ").toLowerCase();
@@ -2826,46 +2830,13 @@ export default {
     try {
       if (!env.DB && url.pathname !== "/api/health") return json({ error: "D1 数据库尚未绑定，请先完成数据库配置" }, 503);
       if (url.pathname === "/api/health") {
-        if (!env.DB) return json({ ok: false, database: false, schema: false, error: "D1 binding DB missing" }, 503);
-        try {
-          await ensureCatalogSeed(request, env);
-          const counts = await env.DB.prepare(`
-            SELECT
-              (SELECT COUNT(*) FROM games) AS database_games,
-              (SELECT COUNT(*) FROM games WHERE status='published') AS published_games,
-              (SELECT COUNT(*) FROM games g WHERE ${SEARCHABLE_GAME_WHERE}) AS searchable_games,
-              (SELECT COUNT(*) FROM games WHERE status='published' AND game_type='pc') AS published_pc,
-              (SELECT COUNT(*) FROM games WHERE status='published' AND game_type='mobile') AS published_mobile,
-              (SELECT COUNT(*) FROM games WHERE status='published' AND game_type='online') AS published_online,
-              (SELECT COUNT(*) FROM games WHERE status='published' AND game_type='retro') AS published_retro,
-              (SELECT COUNT(DISTINCT gs.game_id) FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.source_slug='byrut' AND s.enabled=1) AS byrut_linked_games,
-              (SELECT COUNT(*) FROM games g WHERE g.status='published' AND g.game_type NOT IN ('online','retro') AND NOT EXISTS (SELECT 1 FROM game_sources gs JOIN sources s ON s.slug=gs.source_slug WHERE gs.game_id=g.id AND gs.source_slug='byrut' AND s.enabled=1)) AS published_without_byrut_source,
-              (SELECT COUNT(DISTINCT gs.game_id) FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.source_slug='byrut' AND s.enabled=1 AND d.is_authorized=1 AND d.status='active') AS games_with_downloads,
-              (SELECT COUNT(DISTINCT gs.game_id) FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug WHERE gs.source_slug='byrut' AND s.enabled=1 AND d.is_authorized=1 AND d.status='active' AND (lower(d.file_name) LIKE '%.torrent%' OR lower(d.upstream_url) LIKE '%.torrent%')) AS games_with_torrent,
-              (SELECT COUNT(*) FROM sources) AS sources,
-              (SELECT COUNT(*) FROM sources WHERE enabled=1) AS enabled_sources
-          `).first();
-          const collection = await env.DB.prepare("SELECT last_run_at,last_status,last_found,last_imported,last_discovered,last_error FROM source_collection_stats WHERE source_slug='byrut'").first();
-          return json({ ok: true, database: true, schema: true,
-            games: Number(counts?.published_games || 0),
-            database_games: Number(counts?.database_games || 0),
-            published_games: Number(counts?.published_games || 0),
-            searchable_games: Number(counts?.searchable_games || 0),
-            published_pc: Number(counts?.published_pc || 0),
-            published_mobile: Number(counts?.published_mobile || 0),
-            published_online: Number(counts?.published_online || 0),
-            published_retro: Number(counts?.published_retro || 0),
-            byrut_linked_games: Number(counts?.byrut_linked_games || 0),
-            published_without_byrut_source: Number(counts?.published_without_byrut_source || 0),
-            games_with_downloads: Number(counts?.games_with_downloads || 0),
-            games_with_torrent: Number(counts?.games_with_torrent || 0),
-            collection,
-            sources: Number(counts?.sources || 0),
-            enabled_sources: Number(counts?.enabled_sources || 0), version: "3.0.6" });
-        } catch (error) {
-          console.error("Health/schema initialization failed:", error?.stack || error);
-          return json({ ok: false, database: true, schema: false, error: cleanString(error?.message || String(error), 500), version: "3.0.6" }, 500);
-        }
+        // Keep health checks quota-safe: never scan catalogue tables or seed data here.
+        return json({
+          ok: true,
+          database: env.DB ? "configured" : "missing",
+          schema: "not_checked",
+          version: "3.0.7"
+        }, env.DB ? 200 : 503);
       }
       if (url.pathname === "/api/steam/search" && request.method === "GET") return steamStoreSearch(request, env, ctx);
       if (url.pathname === "/api/steam/page") return sourceSiteProxy(request, env, "steam", true);

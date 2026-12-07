@@ -14,3 +14,8 @@ test("defaults unknown game types safely to PC", () => {
   assert.equal(normalizeImportedGameType("online"), "pc");
   assert.equal(normalizeImportedGameType(undefined), "pc");
 });
+
+test("classifies sitemap records as mobile when platform inference finds Android", () => {
+  assert.equal(normalizeImportedGameType(undefined, ["mobile"]), "mobile");
+  assert.equal(normalizeImportedGameType("pc", ["mobile"]), "mobile");
+});

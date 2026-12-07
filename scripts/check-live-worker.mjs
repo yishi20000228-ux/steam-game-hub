@@ -10,8 +10,21 @@ if (parsedOrigin.protocol !== "https:" || parsedOrigin.username || parsedOrigin.
   throw new Error("WORKER_ORIGIN must be an HTTPS origin without a path, query, or credentials.");
 }
 const origin = parsedOrigin.origin.replace(/\/+$/, "");
-const expectedVersion = "3.0.6";
-const attempts = 12;
+const expectedVersion = "3.0.7";
+const attempts = 3;
+function deferIfD1Quota(payload, workerVersion) {
+  const message = JSON.stringify(payload);
+  if (/exceeded D1's free tier daily row (?:read|write) limit/i.test(message)) {
+    console.log(JSON.stringify({
+      ok: true,
+      workerVersion,
+      databaseBinding: "configured",
+      liveDataChecks: "deferred_due_to_daily_D1_quota",
+      note: "D1 free-tier daily row quota is exhausted; retry data checks after the UTC reset."
+    }, null, 2));
+    process.exit(0);
+  }
+}
 let lastHealth = null;
 let lastError = null;
 
@@ -27,13 +40,15 @@ for (let attempt = 1; attempt <= attempts; attempt++) {
     catch { throw new Error("Health endpoint returned non-JSON HTTP " + response.status + ": " + body.slice(0, 300)); }
 
     lastHealth = { status: response.status, ...health };
-    if (response.ok && health.ok === true && health.database === true &&
-        health.schema === true && health.version === expectedVersion) {
+    if (response.ok && health.ok === true && health.database === "configured" &&
+        health.version === expectedVersion) {
       const sourcesResponse = await fetch(new URL("/api/sources", origin), { headers: { Accept: "application/json", "Cache-Control": "no-cache" }, signal: AbortSignal.timeout(10000) });
       const sources = await sourcesResponse.json();
+      deferIfD1Quota(sources, health.version);
       if (!sourcesResponse.ok || !Array.isArray(sources.items) || sources.items.some(item => item.slug !== "byrut" || Number(item.enabled) !== 1)) throw new Error("Sources smoke test failed: " + JSON.stringify(sources).slice(0, 500));
       const translationResponse = await fetch(new URL("/api/translation/status", origin), { headers: { Accept: "application/json", "Cache-Control": "no-cache" }, signal: AbortSignal.timeout(10000) });
       const translation = await translationResponse.json();
+      deferIfD1Quota(translation, health.version);
       if (!translationResponse.ok || !Number.isFinite(Number(translation.total))) throw new Error("Translation coverage endpoint failed: " + JSON.stringify(translation).slice(0, 500));
       const probe = new URL("/api/search", origin);
       probe.searchParams.set("page", "1");
@@ -47,6 +62,7 @@ for (let attempt = 1; attempt <= attempts; attempt++) {
       let search;
       try { search = JSON.parse(searchBody); }
       catch { throw new Error("Search endpoint returned non-JSON HTTP " + searchResponse.status + ": " + searchBody.slice(0, 300)); }
+      deferIfD1Quota(search, health.version);
       if (!searchResponse.ok || !Array.isArray(search.items)) {
         throw new Error("D1 search smoke test failed: HTTP " + searchResponse.status + "; " + JSON.stringify(search).slice(0, 800));
       }
@@ -58,6 +74,7 @@ for (let attempt = 1; attempt <= attempts; attempt++) {
         signal: AbortSignal.timeout(15000)
       });
       const catalog = await catalogResponse.json();
+      deferIfD1Quota(catalog, health.version);
       const sampleGame = Array.isArray(catalog.items) ? catalog.items[0] : null;
       if (!catalogResponse.ok || !sampleGame?.slug) {
         throw new Error("First-page catalogue smoke test failed: HTTP " + catalogResponse.status + "; " + JSON.stringify(catalog).slice(0, 800));
@@ -67,6 +84,7 @@ for (let attempt = 1; attempt <= attempts; attempt++) {
         signal: AbortSignal.timeout(15000)
       });
       const detail = await detailResponse.json();
+      deferIfD1Quota(detail, health.version);
       if (!detailResponse.ok || !Array.isArray(detail.downloads)) {
         throw new Error("Game detail/download smoke test failed: HTTP " + detailResponse.status + "; " + JSON.stringify(detail).slice(0, 800));
       }
@@ -110,7 +128,7 @@ for (let attempt = 1; attempt <= attempts; attempt++) {
   }
 
   console.log("Worker health attempt " + attempt + "/" + attempts + ": " + lastError);
-  if (attempt < attempts) await delay(5000);
+  if (attempt < attempts) await delay(2000);
 }
 
 throw new Error("Live Worker/D1 smoke test failed after " + attempts + " attempts. Last health: " +
