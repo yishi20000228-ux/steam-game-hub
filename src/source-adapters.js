@@ -18,8 +18,9 @@ const ADAPTERS = Object.freeze({
       image: "img[data-src], img[data-original], img[data-lazy-src], img[src]",
       description: ".shortstory__desc, .shortstory-content, .entry-content, .description, .shortstory__text"
     },
-    downloadLinksAuthorized: true,
-    downloadHosts: ["byrutgame.org", "l.utorria.ru"],
+    metadataOnly: true,
+    downloadLinksAuthorized: false,
+    downloadHosts: [],
     pageSize: 20
   }
 });
@@ -149,13 +150,13 @@ const COMMON_CLOUD_HOSTS = Object.freeze([
 
 export function sourceAllowsDownloadLinks(sourceSlug, configuredAllowed = false) {
   const adapter = getSourceAdapter(sourceSlug);
-  if (adapter?.metadataOnly) return false;
+  if (adapter?.metadataOnly || String(sourceSlug || "").trim().toLowerCase() === "byrut") return false;
   return Boolean(configuredAllowed || adapter?.downloadLinksAuthorized);
 }
 
 export function getSourceDownloadHosts(sourceSlug, feedHosts = [], configuredHosts = []) {
   const adapter = getSourceAdapter(sourceSlug);
-  if (adapter?.metadataOnly) return [];
+  if (adapter?.metadataOnly || String(sourceSlug || "").trim().toLowerCase() === "byrut") return [];
   if (!adapter || !adapter.downloadLinksAuthorized) {
     return [...new Set((configuredHosts || []).map((value) => String(value).toLowerCase().trim()).filter(Boolean))];
   }
