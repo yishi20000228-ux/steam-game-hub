@@ -1,4 +1,4 @@
-const TORRENT_HOSTS = new Set(["byrutgame.org", "l.utorria.ru"]);
+const TORRENT_HOSTS = new Set();
 
 /** Return the first validated torrent-file download, never a magnet or mirror. */
 export function firstTorrentDownload(downloads) {

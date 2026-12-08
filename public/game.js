@@ -77,7 +77,7 @@ import { firstTorrentDownload } from "./download-selection.js";
           const action = magnet ? "打开磁力链接" : item.type === "torrent" ? "下载种子" : "打开下载链接";
           const target = magnetUri ? "" : ' target="_blank" rel="noopener noreferrer"';
           return '<article class="detail-download-card"><div class="detail-download-meta"><span class="detail-download-kind">' + type + '</span><strong>' + esc(item.file_name || "游戏文件") + '</strong><small>' + esc(item.platform || "PC") + version + size + '</small></div><a class="detail-download-button" href="' + esc(item.url) + '"' + target + '>' + action + '</a></article>';
-        }).join("") + '</div><p class="detail-download-warning">下载链接来自第三方网站，本站未对文件进行安全扫描。请自行核对文件并使用安全软件检查。</p>' : '<p class="detail-download-empty">暂未找到可验证的种子文件下载入口。</p>',
+        }).join("") + '</div><p class="detail-download-warning">下载链接来自第三方网站，本站未对文件进行安全扫描。请自行核对文件并使用安全软件检查。</p>' : '<p class="detail-download-empty">暂未找到可验证的授权下载入口。</p>',
         '</section>'
       ].join("");
       root.innerHTML = `

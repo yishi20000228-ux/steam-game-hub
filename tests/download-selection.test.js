@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { firstTorrentDownload } from "../public/download-selection.js";
 
-test("shows only the first validated torrent file and ignores mirrors", () => {
+test("never selects historical BYRUTOR torrent files", () => {
   const first = { type: "torrent", url: "https://l.utorria.ru/download/123/file.torrent", file_name: "first.torrent" };
   const downloads = [
     { type: "cloud", url: "https://pan.baidu.com/s/abc" },
@@ -11,7 +11,7 @@ test("shows only the first validated torrent file and ignores mirrors", () => {
     first,
     { type: "torrent", url: "https://byrutgame.org/another.torrent", file_name: "second.torrent" }
   ];
-  assert.equal(firstTorrentDownload(downloads), first);
+  assert.equal(firstTorrentDownload(downloads), null);
 });
 
 test("rejects untrusted, non-HTTPS and malformed torrent targets", () => {
