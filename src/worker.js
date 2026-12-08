@@ -233,19 +233,9 @@ async function getGame(slug, env, ctx, request) {
   const rawTags = row.tags ? row.tags.split("|").filter(Boolean) : [];
   const localized = localizeGameRow(row, rawTags);
   const { localized_json, ...publicGame } = localized;
-  const downloadSource = await env.DB.prepare("SELECT feed_hosts_json,download_hosts_json FROM sources WHERE slug='byrut' AND enabled=1").first();
-  const downloadHosts = getSourceDownloadHosts("byrut", parseJsonArray(downloadSource?.feed_hosts_json), parseJsonArray(downloadSource?.download_hosts_json));
-  const downloadRows = await env.DB.prepare(`
-    SELECT d.upstream_url,d.file_name,d.mime_type,d.size_bytes,d.version,d.platform,d.architecture
-    FROM downloads d JOIN game_sources gs ON gs.id=d.game_source_id JOIN sources s ON s.slug=gs.source_slug
-    WHERE gs.game_id=? AND gs.source_slug='byrut' AND s.enabled=1 AND d.is_authorized=1 AND d.status='active'
-    ORDER BY CASE WHEN lower(d.upstream_url) LIKE 'magnet:%' THEN 0 WHEN lower(d.upstream_url) LIKE '%.torrent%' THEN 1 ELSE 2 END, d.updated_at DESC LIMIT 10
-  `).bind(row.id).all();
-  const downloads = (downloadRows.results || []).flatMap((item) => {
-    const normalized = normalizeDownloadTarget("byrut", item.upstream_url, "https://byrutgame.org/", downloadHosts, item.file_name);
-    if (!normalized) return [];
-    return [{ url: normalized.url, type: normalized.type, file_name: cleanString(item.file_name, 180) || (normalized.type === "torrent" || normalized.type === "magnet" ? "游戏种子" : "游戏文件"), size_bytes: Number.isFinite(Number(item.size_bytes)) && Number(item.size_bytes) > 0 ? Number(item.size_bytes) : null, version: cleanString(item.version, 64), platform: cleanString(item.platform, 32), architecture: cleanString(item.architecture, 32) }];
-  });
+  // BYRUTOR is metadata-only. Historical download rows remain untouched in D1,
+  // but are never queried, exposed, or proxied as download options.
+  const downloads = [];
   const response = json({
     ...publicGame,
     description: localized.description || "",
@@ -253,7 +243,7 @@ async function getGame(slug, env, ctx, request) {
     description_original: localized.description_original || "",
     instructions_original: localized.instructions_original || "",
     translation_status: localized.translation_status,
-    download_status: downloads.length ? "available_unscanned" : "not_found",
+    download_status: "not_found",
     downloads,
     cover: row.cover_url ? `/api/image/${row.id}` : null,
     tags: localized.tags || []
